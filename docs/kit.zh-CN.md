@@ -72,6 +72,7 @@
 | [Menu](kit/menu.zh-CN.md) | 命令菜单与子菜单 |
 | [DropdownButton](kit/dropdown_button.zh-CN.md) | 带菜单的按钮、分体按钮 |
 | [Dialog](kit/dialog.zh-CN.md) | 模态对话框、确认框；`Show(cx)` 不用放进视图树 |
+| [UpdatePanel](kit/update_panel.zh-CN.md) | 桌面更新提示、可滚动日志和自动更新选项 |
 | [Sheet](kit/sheet.zh-CN.md) | 贴边滑入的模态面板，可拖动调整尺寸；`Show(cx)` 不用放进视图树 |
 | [Notifier](kit/notifier.zh-CN.md) | 八个方位的通知栈、富内容与操作、系统通知投递；`WindowNotifier(cx)` 是窗口自带的一个 |
 | [Alert](kit/alert.zh-CN.md) | 行内/横幅提示、尺寸、图标与富内容，支持浅深色 |

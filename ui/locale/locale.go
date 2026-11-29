@@ -17,6 +17,8 @@ import (
 // Strings is every piece of framework text. Start from Chinese or English
 // when customizing: Apply replaces all of it.
 type Strings struct {
+	ReleaseNotes, UpdateSource, AutomaticUpdates                                     string
+	SkipVersion, RemindLater, InstallUpdate                                          string
 	Terminal                                                                         string
 	EmojiGroups                                                                      [9]string
 	EmojiResults                                                                     string
@@ -104,6 +106,8 @@ func (s Strings) Name(action, target string) string {
 // Chinese returns the default text, simplified Chinese.
 func Chinese() Strings {
 	return Strings{
+		ReleaseNotes: "更新日志", UpdateSource: "更新源", AutomaticUpdates: "以后自动下载并安装更新",
+		SkipVersion: "跳过这个版本", RemindLater: "稍后提醒我", InstallUpdate: "安装更新",
 		LowerValue: "下限", UpperValue: "上限",
 		Hour: "时", Minute: "分", Second: "秒", AM: "上午", PM: "下午", Period: "时段",
 		EmojiGroups: [9]string{"笑脸与情感", "人物与身体", "动物与自然", "食物与饮料", "旅行与地点", "活动", "物品", "符号", "旗帜"},
@@ -145,6 +149,8 @@ func Chinese() Strings {
 // English returns English text.
 func English() Strings {
 	return Strings{
+		ReleaseNotes: "Release notes", UpdateSource: "Update source", AutomaticUpdates: "Automatically download and install updates",
+		SkipVersion: "Skip this version", RemindLater: "Remind me later", InstallUpdate: "Install update",
 		LowerValue: "Lower", UpperValue: "Upper",
 		Hour: "Hour", Minute: "Minute", Second: "Second", AM: "AM", PM: "PM", Period: "Period", Clock12: true,
 		EmojiGroups: [9]string{"Smileys & Emotion", "People & Body", "Animals & Nature", "Food & Drink", "Travel & Places", "Activities", "Objects", "Symbols", "Flags"},

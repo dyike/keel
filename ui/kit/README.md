@@ -15,3 +15,5 @@ One component corresponds to one `<name>.go`, the shared field frame is in `fiel
 Atomic input references access `ui/internal/inputcontent` via `el.InputDocument`; the kit does not directly depend on this internal package.
 
 SVG parsing uses Keel's `internal/oksvg` copy. UTF-8 works by default; `-tags keel_legacy_svg` restores upstream legacy charset support.
+
+`update_panel.go` provides a desktop update prompt with scrollable release notes, an automatic-update preference and application-owned actions. See [UpdatePanel](../../docs/kit/update_panel.md).

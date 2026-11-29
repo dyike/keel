@@ -90,3 +90,5 @@ Run the full mobile first-frame census with `KEEL_MOBILE_AUDIT=/tmp/keel-mobile 
 Narrow layouts also stack Resizable panes with separate saved sizes per orientation and use Dock compact tabs without rewriting its desktop layout. ToggleGroup scrolls horizontally, Radio cards and action rows wrap, and StaticTable scrolls horizontally to keep order identifiers and amounts readable. These adaptations preserve the existing component APIs; responsive presentation is selected by the examples.
 
 Mobile headings break component identifiers at word boundaries without reducing text size. Long demo actions use short labels, and split-panel actions describe their current state. StatusMarker rich actions wrap instead of shrinking. NavStack demonstrates modal navigation and left-edge swipe back; its 320/390/600 dp window tests include 1.6 text scaling. Physical-device keyboard/IME acceptance remains separate.
+
+Preview the desktop update panel with `-section update_panel -lang zh-CN -theme dark`. It reports action callbacks using sample release notes; it does not download or install software.

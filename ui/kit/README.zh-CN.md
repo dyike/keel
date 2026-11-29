@@ -15,3 +15,5 @@
 原子输入引用经 `el.InputDocument` 接入 `ui/internal/inputcontent`；kit 不直接依赖这个内部包。
 
 SVG 解析使用 Keel 的 `internal/oksvg` 副本。默认支持 UTF-8；`-tags keel_legacy_svg` 恢复上游旧字符集支持。
+
+`update_panel.go` 提供桌面更新提示，包含可滚动日志、自动更新偏好和由应用处理的操作回调。见 [UpdatePanel](../../docs/kit/update_panel.zh-CN.md)。

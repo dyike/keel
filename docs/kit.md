@@ -72,6 +72,7 @@ English | [简体中文](kit.zh-CN.md)
 | [Menu](kit/menu.md) | Command menu and submenu |
 | [DropdownButton](kit/dropdown_button.md) | Button with menu, split button |
 | [Dialog](kit/dialog.md) | Modal dialog box, confirmation box; `Show(cx)` does not need to be placed in the view tree |
+| [UpdatePanel](kit/update_panel.md) | Desktop update prompt, scrollable release notes and automatic-update preference |
 | [Sheet](kit/sheet.md) | A modal panel that slides in and can be dragged to adjust the size; `Show(cx)` does not need to be placed in the view tree |
 | [Notifier](kit/notifier.md) | Eight-directional notification stack, rich content and operations, system notification delivery; `WindowNotifier(cx)` is the one that comes with the window |
 | [Alert](kit/alert.md) | Inline/banner alerts, sizes, icons and rich content, supports light and dark colors |
