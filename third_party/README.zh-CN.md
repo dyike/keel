@@ -28,6 +28,16 @@ Keel 自带它绘制界面所用的库的副本，这样可以直接修复和优
 
 ## 补丁
 
+- Wayland 默认优先 Vulkan、跨窗口共享 Vulkan 设备与光标主题懒加载
+  （`gio/app`、`gio/internal/vk`）：Wayland 下的 `(*window).NewContext`
+  现在优先尝试 Vulkan，在硬件 Vulkan 不可用或失败时自动回退到 EGL/OpenGL
+  （仍可用 `-tags novulkan` 强制走 EGL）。多窗口之间通过引用计数共享同一个
+  `VkInstance`/`VkDevice`（带队列互斥同步、通过
+  `vk.PhysicalDeviceSurfaceSupported` 校验新表面支持以及 device-lost 失效
+  重建），不再为每个窗口重复冷建 Vulkan 实例与逻辑设备；Wayland 光标主题与
+  光标 surface 改为在首次指针交互时按需加载，避免开窗时读取磁盘与分配 SHM。
+  测试见 `gio/app/wayland_vulkan_test.go` 与 `gio/app/egl_wayland_purego_test.go`。
+
 - 触摸滚动与惯性流畅度（`gio/internal/fling`、`gio/gesture`）：将 Android/默认
   惯性阻尼系数从过重的 `-4.2` 调整为 `-2.2`，修复 `GOOS == "ios"` 未命中 iOS
   阻尼的问题；惯性步长改为四舍五入并按 DPI 缩放停止速度，避免高刷高分屏末尾抖动与

@@ -2114,6 +2114,19 @@ func chooseQueue(pd C.VkPhysicalDevice, surf Surface, flags C.VkQueueFlags) (int
 	return 0, false, nil
 }
 
+// PhysicalDeviceSurfaceSupported reports whether queue family qFam on pd can
+// present to surf.
+func PhysicalDeviceSurfaceSupported(pd PhysicalDevice, qFam int, surf Surface) (bool, error) {
+	if surf == nilSurface {
+		return true, nil
+	}
+	var support C.VkBool32
+	if err := vkErr(C.vkGetPhysicalDeviceSurfaceSupportKHR(funcs.vkGetPhysicalDeviceSurfaceSupportKHR, pd, C.uint32_t(qFam), surf, &support)); err != nil {
+		return false, fmt.Errorf("vulkan: vkGetPhysicalDeviceSurfaceSupportKHR: %w", err)
+	}
+	return support == C.VK_TRUE, nil
+}
+
 func dlsym(handle unsafe.Pointer, s string) unsafe.Pointer {
 	cs := C.CString(s)
 	defer C.free(unsafe.Pointer(cs))

@@ -6,6 +6,7 @@ package app
 
 import (
 	"errors"
+	"sync"
 	"unsafe"
 
 	"github.com/dyike/keel/gio/gpu"
@@ -13,14 +14,17 @@ import (
 )
 
 type vkContext struct {
-	physDev    vk.PhysicalDevice
-	inst       vk.Instance
-	dev        vk.Device
-	queueFam   int
-	queue      vk.Queue
-	acquireSem vk.Semaphore
-	presentSem vk.Semaphore
-	fence      vk.Fence
+	physDev      vk.PhysicalDevice
+	inst         vk.Instance
+	dev          vk.Device
+	ownedDev     bool
+	queueFam     int
+	queue        vk.Queue
+	queueMu      *sync.Mutex
+	onDeviceLost func()
+	acquireSem   vk.Semaphore
+	presentSem   vk.Semaphore
+	fence        vk.Fence
 
 	swchain    vk.Swapchain
 	imgs       []vk.Image
@@ -39,35 +43,55 @@ func newVulkanContext(inst vk.Instance, surf vk.Surface) (*vkContext, error) {
 	if err != nil {
 		return nil, err
 	}
-	acquireSem, err := vk.CreateSemaphore(dev)
+	c, err := newVulkanContextWithDevice(inst, physDev, dev, qFam, true, nil, nil)
 	if err != nil {
 		vk.DestroyDevice(dev)
+		return nil, err
+	}
+	return c, nil
+}
+
+func newSharedVulkanContext(inst vk.Instance, physDev vk.PhysicalDevice, dev vk.Device, qFam int, queueMu *sync.Mutex, onDeviceLost func()) (*vkContext, error) {
+	return newVulkanContextWithDevice(inst, physDev, dev, qFam, false, queueMu, onDeviceLost)
+}
+
+func newVulkanContextWithDevice(inst vk.Instance, physDev vk.PhysicalDevice, dev vk.Device, qFam int, ownedDev bool, queueMu *sync.Mutex, onDeviceLost func()) (*vkContext, error) {
+	acquireSem, err := vk.CreateSemaphore(dev)
+	if err != nil {
 		return nil, err
 	}
 	presentSem, err := vk.CreateSemaphore(dev)
 	if err != nil {
 		vk.DestroySemaphore(dev, acquireSem)
-		vk.DestroyDevice(dev)
 		return nil, err
 	}
 	fence, err := vk.CreateFence(dev, vk.FENCE_CREATE_SIGNALED_BIT)
 	if err != nil {
 		vk.DestroySemaphore(dev, presentSem)
 		vk.DestroySemaphore(dev, acquireSem)
-		vk.DestroyDevice(dev)
 		return nil, err
 	}
 	c := &vkContext{
-		physDev:    physDev,
-		inst:       inst,
-		dev:        dev,
-		queueFam:   qFam,
-		queue:      vk.GetDeviceQueue(dev, qFam, 0),
-		acquireSem: acquireSem,
-		presentSem: presentSem,
-		fence:      fence,
+		physDev:      physDev,
+		inst:         inst,
+		dev:          dev,
+		ownedDev:     ownedDev,
+		queueFam:     qFam,
+		queue:        vk.GetDeviceQueue(dev, qFam, 0),
+		queueMu:      queueMu,
+		onDeviceLost: onDeviceLost,
+		acquireSem:   acquireSem,
+		presentSem:   presentSem,
+		fence:        fence,
 	}
 	return c, nil
+}
+
+func (c *vkContext) noteErr(err error) error {
+	if errors.Is(err, gpu.ErrDeviceLost) && c.onDeviceLost != nil {
+		c.onDeviceLost()
+	}
+	return err
 }
 
 func (c *vkContext) RenderTarget() (gpu.RenderTarget, error) {
@@ -75,7 +99,7 @@ func (c *vkContext) RenderTarget() (gpu.RenderTarget, error) {
 	vk.ResetFences(c.dev, c.fence)
 
 	imgIdx, err := vk.AcquireNextImage(c.dev, c.swchain, c.acquireSem, 0)
-	if err := mapSurfaceErr(err); err != nil {
+	if err := c.noteErr(mapSurfaceErr(err)); err != nil {
 		return nil, err
 	}
 	c.presentIdx = imgIdx
@@ -128,18 +152,24 @@ func mapSurfaceErr(err error) error {
 }
 
 func (c *vkContext) release() {
+	if c.queueMu != nil {
+		c.queueMu.Lock()
+		defer c.queueMu.Unlock()
+	}
 	vk.DeviceWaitIdle(c.dev)
 
-	c.destroySwapchain()
+	c.destroySwapchainLocked()
 	vk.DestroyFence(c.dev, c.fence)
 	vk.DestroySemaphore(c.dev, c.acquireSem)
 	vk.DestroySemaphore(c.dev, c.presentSem)
-	vk.DestroyDevice(c.dev)
+	if c.ownedDev {
+		vk.DestroyDevice(c.dev)
+	}
 	*c = vkContext{}
 }
 
 func (c *vkContext) present() error {
-	return mapSurfaceErr(vk.PresentQueue(c.queue, c.swchain, c.presentSem, c.presentIdx))
+	return c.noteErr(mapSurfaceErr(vk.PresentQueue(c.queue, c.swchain, c.presentSem, c.presentIdx)))
 }
 
 func (c *vkContext) destroyImageViews() {
@@ -153,9 +183,7 @@ func (c *vkContext) destroyImageViews() {
 	c.views = nil
 }
 
-func (c *vkContext) destroySwapchain() {
-	vk.DeviceWaitIdle(c.dev)
-
+func (c *vkContext) destroySwapchainLocked() {
 	c.destroyImageViews()
 	if c.swchain != 0 {
 		vk.DestroySwapchain(c.dev, c.swchain)
@@ -164,6 +192,10 @@ func (c *vkContext) destroySwapchain() {
 }
 
 func (c *vkContext) refresh(surf vk.Surface, width, height int) error {
+	if c.queueMu != nil {
+		c.queueMu.Lock()
+		defer c.queueMu.Unlock()
+	}
 	vk.DeviceWaitIdle(c.dev)
 
 	c.destroyImageViews()
@@ -171,7 +203,7 @@ func (c *vkContext) refresh(surf vk.Surface, width, height int) error {
 	// is not always synchronized with the window extent.
 	caps, err := vk.GetPhysicalDeviceSurfaceCapabilities(c.physDev, surf)
 	if err != nil {
-		return err
+		return c.noteErr(mapSurfaceErr(err))
 	}
 	minExt, maxExt := vk.SurfaceCapabilitiesMinExtent(caps), vk.SurfaceCapabilitiesMaxExtent(caps)
 	if width < minExt.X || maxExt.X < width || height < minExt.Y || maxExt.Y < height {
@@ -182,7 +214,7 @@ func (c *vkContext) refresh(surf vk.Surface, width, height int) error {
 		vk.DestroySwapchain(c.dev, c.swchain)
 		c.swchain = 0
 	}
-	if err := mapSurfaceErr(err); err != nil {
+	if err := c.noteErr(mapSurfaceErr(err)); err != nil {
 		return err
 	}
 	c.swchain = swchain
@@ -196,18 +228,18 @@ func (c *vkContext) refresh(surf vk.Surface, width, height int) error {
 		vk.IMAGE_LAYOUT_PRESENT_SRC_KHR,
 		nil,
 	)
-	if err := mapErr(err); err != nil {
+	if err := c.noteErr(mapErr(err)); err != nil {
 		return err
 	}
 	defer vk.DestroyRenderPass(c.dev, pass)
 	for _, img := range imgs {
 		view, err := vk.CreateImageView(c.dev, img, format)
-		if err := mapErr(err); err != nil {
+		if err := c.noteErr(mapErr(err)); err != nil {
 			return err
 		}
 		c.views = append(c.views, view)
 		fbo, err := vk.CreateFramebuffer(c.dev, pass, view, width, height)
-		if err := mapErr(err); err != nil {
+		if err := c.noteErr(mapErr(err)); err != nil {
 			return err
 		}
 		c.fbos = append(c.fbos, fbo)

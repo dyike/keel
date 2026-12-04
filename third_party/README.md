@@ -44,6 +44,18 @@ the prefixes above (see [docs/single-module.md](../docs/single-module.md)).
 
 ## Patches
 
+- Wayland Vulkan-first backend, shared Vulkan device and lazy cursor loading
+  (`gio/app`, `gio/internal/vk`): `(*window).NewContext` on Wayland now tries
+  Vulkan before EGL/OpenGL and falls back to EGL when hardware Vulkan is
+  unavailable (`-tags novulkan` still forces EGL). Wayland windows share one
+  reference-counted `VkInstance`/`VkDevice` (with per-device queue
+  synchronization, surface-support verification via
+  `vk.PhysicalDeviceSurfaceSupported`, and device-lost invalidation) instead
+  of creating an instance and logical device per window. Wayland cursor themes
+  and cursor surfaces are loaded lazily on first pointer interaction rather
+  than during window creation. Covered by `gio/app/wayland_vulkan_test.go` and
+  `gio/app/egl_wayland_purego_test.go`.
+
 - Touch scroll & fling smoothness (`gio/internal/fling`, `gio/gesture`):
   relax Android/default fling friction from `-4.2` to `-2.2` and fix iOS
   detection (`runtime.GOOS == "ios"` alongside `"darwin"`); round sub-pixel

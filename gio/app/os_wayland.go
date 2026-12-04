@@ -155,6 +155,8 @@ type window struct {
 	inputHint   key.InputHint
 
 	cursor struct {
+		loaded bool
+		name   pointer.Cursor
 		scale  int
 		theme  unsafe.Pointer
 		cursor *wlCursor
@@ -368,33 +370,9 @@ func (d *wlDisplay) createNativeWindow(options []Option) (*window, error) {
 
 	xdgToplevelSetAppId(w.topLvl, ID)
 
-	cursorTheme := os.Getenv("XCURSOR_THEME")
-	cursorSize := 32
-	if envSize, ok := os.LookupEnv("XCURSOR_SIZE"); ok && envSize != "" {
-		size, err := strconv.Atoi(envSize)
-		if err == nil {
-			cursorSize = size
-		}
-	}
-
-	w.cursor.theme = wlCursorThemeLoad(cursorTheme, cursorSize*w.scale, d.shm)
-	if w.cursor.theme == nil {
-		w.destroy()
-		return nil, errors.New("wayland: wl_cursor_theme_load failed")
-	}
-	w.loadCursors()
-	w.cursor.cursor = w.cursor.cursors.pointer
-	if w.cursor.cursor == nil {
-		w.destroy()
-		return nil, errors.New("wayland: wl_cursor_theme_get_cursor failed")
-	}
-	w.cursor.surf = wlCompositorCreateSurface(d.compositor)
-	if w.cursor.surf == nil {
-		w.destroy()
-		return nil, errors.New("wayland: wl_compositor_create_surface failed")
-	}
-	w.cursor.scale = w.scale
-	wlSurfaceSetBufferScale(w.cursor.surf, int32(w.cursor.scale))
+	// Load the Wayland cursor theme lazily on first pointer interaction so
+	// window creation avoids reading cursor assets and allocating SHM buffers.
+	w.cursor.name = pointer.CursorDefault
 	wlAddListener(d.wm, lk_xdg_wm_base, unsafe.Pointer(w.surf))
 	wlAddListener(w.surf, lk_surface, unsafe.Pointer(w.surf))
 	wlAddListener(w.wmSurf, lk_xdg_surface, unsafe.Pointer(w.surf))
@@ -402,6 +380,39 @@ func (d *wlDisplay) createNativeWindow(options []Option) (*window, error) {
 
 	w.updateOpaqueRegion()
 	return w, nil
+}
+
+func (w *window) ensureCursorTheme() bool {
+	if w.cursor.loaded {
+		return w.cursor.theme != nil && w.cursor.surf != nil
+	}
+	w.cursor.loaded = true
+	cursorTheme := os.Getenv("XCURSOR_THEME")
+	cursorSize := 32
+	if envSize, ok := os.LookupEnv("XCURSOR_SIZE"); ok && envSize != "" {
+		if size, err := strconv.Atoi(envSize); err == nil {
+			cursorSize = size
+		}
+	}
+	scale := w.scale
+	if scale < 1 {
+		scale = 1
+	}
+	w.cursor.theme = wlCursorThemeLoad(cursorTheme, cursorSize*scale, w.disp.shm)
+	if w.cursor.theme == nil {
+		return false
+	}
+	w.loadCursors()
+	w.cursor.cursor = w.loadCursor(w.cursor.name)
+	w.cursor.surf = wlCompositorCreateSurface(w.disp.compositor)
+	if w.cursor.surf == nil {
+		wlCursorThemeDestroy(w.cursor.theme)
+		w.cursor.theme = nil
+		return false
+	}
+	w.cursor.scale = scale
+	wlSurfaceSetBufferScale(w.cursor.surf, int32(w.cursor.scale))
+	return true
 }
 
 func (w *window) loadCursors() {
@@ -1187,7 +1198,10 @@ func (w *window) resize(serial, edge uint32) {
 }
 
 func (w *window) SetCursor(cursor pointer.Cursor) {
-	w.cursor.cursor = w.loadCursor(cursor)
+	w.cursor.name = cursor
+	if w.cursor.loaded && w.cursor.theme != nil {
+		w.cursor.cursor = w.loadCursor(cursor)
+	}
 	w.updateCursor()
 }
 
@@ -1201,6 +1215,9 @@ func (w *window) updateCursor() {
 }
 
 func (w *window) setCursor(pointer unsafe.Pointer, serial uint32) {
+	if !w.ensureCursorTheme() {
+		return
+	}
 	c := w.cursor.system
 	if c == nil {
 		c = w.cursor.cursor
@@ -1886,20 +1903,28 @@ func (w *window) systemGesture() (*wlCursor, uint32) {
 	case !north && !south && !west && !east:
 		return nil, 0
 	case north && west:
+		w.ensureCursorTheme()
 		return w.cursor.cursors.resizeNorthWest, _XDG_TOPLEVEL_RESIZE_EDGE_TOP_LEFT
 	case north && east:
+		w.ensureCursorTheme()
 		return w.cursor.cursors.resizeNorthEast, _XDG_TOPLEVEL_RESIZE_EDGE_TOP_RIGHT
 	case south && west:
+		w.ensureCursorTheme()
 		return w.cursor.cursors.resizeSouthWest, _XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM_LEFT
 	case south && east:
+		w.ensureCursorTheme()
 		return w.cursor.cursors.resizeSouthEast, _XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM_RIGHT
 	case north:
+		w.ensureCursorTheme()
 		return w.cursor.cursors.resizeNorth, _XDG_TOPLEVEL_RESIZE_EDGE_TOP
 	case south:
+		w.ensureCursorTheme()
 		return w.cursor.cursors.resizeSouth, _XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM
 	case west:
+		w.ensureCursorTheme()
 		return w.cursor.cursors.resizeWest, _XDG_TOPLEVEL_RESIZE_EDGE_LEFT
 	case east:
+		w.ensureCursorTheme()
 		return w.cursor.cursors.resizeEast, _XDG_TOPLEVEL_RESIZE_EDGE_RIGHT
 	}
 }
@@ -2066,20 +2091,26 @@ func (w *window) FlushTextInput() {
 }
 
 func (w *window) NewContext() (context, error) {
+	return w.newContext(newWaylandVulkanContext, newWaylandEGLContext)
+}
+
+func (w *window) newContext(primary, fallback func(*window) (context, error)) (context, error) {
 	var firstErr error
-	if f := newWaylandEGLContext; f != nil {
-		c, err := f(w)
+	if primary != nil {
+		c, err := primary(w)
 		if err == nil {
 			return c, nil
 		}
 		firstErr = err
 	}
-	if f := newWaylandVulkanContext; f != nil {
-		c, err := f(w)
+	if fallback != nil {
+		c, err := fallback(w)
 		if err == nil {
 			return c, nil
 		}
-		firstErr = err
+		if firstErr == nil {
+			firstErr = err
+		}
 	}
 	if firstErr != nil {
 		return nil, firstErr

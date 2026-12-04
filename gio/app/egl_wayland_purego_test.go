@@ -36,7 +36,8 @@ func TestWaylandEGLCurrentSurface(t *testing.T) {
 	for {
 		switch w.Event().(type) {
 		case FrameEvent:
-			if _, ok := w.driver.(*window); !ok {
+			wlWin, ok := w.driver.(*window)
+			if !ok {
 				t.Fatal("expected Wayland driver")
 			}
 			// Drop any context left current by initial window configuration.
@@ -44,7 +45,7 @@ func TestWaylandEGLCurrentSurface(t *testing.T) {
 				w.ctx.Unlock()
 			}
 			purego.SyscallN(getError)
-			c, err := w.driver.NewContext()
+			c, err := newWaylandEGLContext(wlWin)
 			if err != nil {
 				t.Fatal(err)
 			}
