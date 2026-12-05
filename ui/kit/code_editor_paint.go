@@ -452,7 +452,16 @@ func (v *CodeEditorView) paintTextFace(gtx core.C, face font.Font, s string, at 
 	if len(glyphs) == 0 {
 		return
 	}
-	theme.PaintGlyphs(gtx.Ops, theme.Material.Shaper, glyphs, c, f32.Pt(float32(at.X)+float32(glyphs[0].X.Round()), float32(at.Y)))
+	sh := theme.Material.Shaper
+	origin := f32.Pt(float32(at.X)+float32(glyphs[0].X.Round()), float32(at.Y))
+	if theme.PlatformText(sh) {
+		theme.PaintGlyphs(gtx.Ops, sh, glyphs, c, origin)
+		return
+	}
+	params := gtext.Parameters{Font: face, PxPerEm: fixed.I(v.metrics.px), MaxWidth: 1 << 24}
+	tr := op.Affine(f32.AffineId().Offset(origin)).Push(gtx.Ops)
+	v.glyphPainter.Paint(gtx.Ops, sh, params, glyphs, c)
+	tr.Pop()
 }
 
 func (v *CodeEditorView) paintGutter(gtx core.C, row int) {

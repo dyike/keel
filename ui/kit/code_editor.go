@@ -11,6 +11,7 @@ import (
 
 	"github.com/dyike/keel/ui/core"
 	"github.com/dyike/keel/ui/el"
+	"github.com/dyike/keel/ui/theme"
 )
 
 // CodeSeverity is how serious a CodeDiagnostic is; it picks its color.
@@ -142,14 +143,16 @@ type CodeEditorView struct {
 	scrollH   gesture.Scroll
 
 	// Layout of the last frame, in px.
-	metrics codeMetrics
-	xs      map[string][]int // x of every column boundary, by line text
-	visible int              // rows that fit
+	metrics      codeMetrics
+	xs           map[string][]int // x of every column boundary, by line text
+	visible      int              // rows that fit
+	glyphPainter theme.GlyphPainter
 }
 
 func CodeEditor(text string) *CodeEditorView {
 	v := &CodeEditorView{buf: newCodeBuffer(text), height: 320, xs: map[string][]int{}, autoClose: true, tabSize: 4,
-		sels: []codeSel{{}}, folds: map[int]bool{}, foldEnds: map[int]int{}, imeLine: -1}
+		sels: []codeSel{{}}, folds: map[int]bool{}, foldEnds: map[int]int{}, imeLine: -1,
+		glyphPainter: theme.GlyphPainter{SubpixelPhases: 4}}
 	v.buf.onSplice = v.spliced
 	v.search.searchable = true
 	v.search.current = -1
