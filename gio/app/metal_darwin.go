@@ -6,6 +6,7 @@ package app
 
 import (
 	"errors"
+	"sync"
 
 	"github.com/dyike/keel/gio/gpu"
 	"github.com/ebitengine/purego"
@@ -31,8 +32,49 @@ var (
 	selSetPresentsWithTrans   = sel("setPresentsWithTransaction:")
 )
 
+type mtlSharedDev struct {
+	dev   uintptr
+	queue uintptr
+	refs  int
+}
+
+var mtlSharedPool struct {
+	mu     sync.Mutex
+	active *mtlSharedDev
+}
+
+func retainMtlShared() *mtlSharedDev {
+	mtlSharedPool.mu.Lock()
+	defer mtlSharedPool.mu.Unlock()
+	if mtlSharedPool.active == nil {
+		return nil
+	}
+	mtlSharedPool.active.refs++
+	return mtlSharedPool.active
+}
+
+func releaseMtlShared(s *mtlSharedDev) {
+	if s == nil {
+		return
+	}
+	mtlSharedPool.mu.Lock()
+	s.refs--
+	if s.refs > 0 {
+		mtlSharedPool.mu.Unlock()
+		return
+	}
+	if mtlSharedPool.active == s {
+		mtlSharedPool.active = nil
+	}
+	mtlSharedPool.mu.Unlock()
+
+	releaseObject(s.queue)
+	releaseObject(s.dev)
+}
+
 type mtlContext struct {
 	idle     metalIdleState
+	shared   *mtlSharedDev
 	dev      uintptr
 	view     uintptr
 	layer    uintptr
@@ -56,23 +98,38 @@ func newMtlContext(w *window) (*mtlContext, error) {
 	c := &mtlContext{view: w.contextView()}
 	var err error
 	withPool(func() {
-		// MTLCreateSystemDefaultDevice returns a retained device.
-		c.dev, _, _ = purego.SyscallN(createMetalDevice)
-		if c.dev == 0 {
-			err = errors.New("metal: MTLCreateSystemDefaultDevice failed")
-			return
+		if s := retainMtlShared(); s != nil {
+			c.shared = s
+			c.dev = s.dev
+			c.queue = s.queue
+		} else {
+			// MTLCreateSystemDefaultDevice returns a retained device.
+			dev, _, _ := purego.SyscallN(createMetalDevice)
+			if dev == 0 {
+				err = errors.New("metal: MTLCreateSystemDefaultDevice failed")
+				return
+			}
+			queue := send(dev, selNewCommandQueue)
+			if queue == 0 {
+				releaseObject(dev)
+				err = errors.New("metal: [MTLDevice newCommandQueue] failed")
+				return
+			}
+			s = &mtlSharedDev{dev: dev, queue: queue, refs: 1}
+			mtlSharedPool.mu.Lock()
+			if mtlSharedPool.active == nil {
+				mtlSharedPool.active = s
+			}
+			mtlSharedPool.mu.Unlock()
+			c.shared = s
+			c.dev = dev
+			c.queue = queue
 		}
 		c.layer = getMetalLayer(c.view)
 		if c.layer == 0 {
-			releaseObject(c.dev)
+			releaseMtlShared(c.shared)
+			c.shared = nil
 			err = errors.New("metal: CAMetalLayer construction failed")
-			return
-		}
-		c.queue = send(c.dev, selNewCommandQueue)
-		if c.queue == 0 {
-			releaseObject(c.dev)
-			releaseObject(c.layer)
-			err = errors.New("metal: [MTLDevice newCommandQueue] failed")
 			return
 		}
 		send(c.layer, selSetDevice, c.dev)
@@ -119,11 +176,10 @@ func (c *mtlContext) API() gpu.API {
 
 func (c *mtlContext) Release() {
 	c.stopIdle()
-	releaseObject(c.queue)
-	releaseObject(c.dev)
 	releaseObject(c.layer)
 	releaseObject(c.drawable)
 	releaseObject(c.texture)
+	releaseMtlShared(c.shared)
 	*c = mtlContext{}
 }
 

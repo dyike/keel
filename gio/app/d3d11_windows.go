@@ -4,16 +4,80 @@ package app
 
 import (
 	"fmt"
+	"sync"
 	"unsafe"
 
 	"github.com/dyike/keel/gio/gpu"
 	"github.com/dyike/keel/gio/internal/d3d11"
 )
 
+type d3d11SharedDev struct {
+	dev  *d3d11.Device
+	ctx  *d3d11.DeviceContext
+	mu   sync.Mutex
+	refs int
+	lost bool
+}
+
+var d3d11SharedPool struct {
+	mu     sync.Mutex
+	active *d3d11SharedDev
+}
+
+func retainD3D11Shared() *d3d11SharedDev {
+	d3d11SharedPool.mu.Lock()
+	defer d3d11SharedPool.mu.Unlock()
+	s := d3d11SharedPool.active
+	if s == nil || s.lost {
+		return nil
+	}
+	s.refs++
+	return s
+}
+
+func markD3D11SharedLost(s *d3d11SharedDev) {
+	if s == nil {
+		return
+	}
+	d3d11SharedPool.mu.Lock()
+	s.lost = true
+	if d3d11SharedPool.active == s {
+		d3d11SharedPool.active = nil
+	}
+	d3d11SharedPool.mu.Unlock()
+}
+
+func releaseD3D11Shared(s *d3d11SharedDev) {
+	if s == nil {
+		return
+	}
+	d3d11SharedPool.mu.Lock()
+	s.refs--
+	if s.refs > 0 {
+		d3d11SharedPool.mu.Unlock()
+		return
+	}
+	if d3d11SharedPool.active == s {
+		d3d11SharedPool.active = nil
+	}
+	d3d11SharedPool.mu.Unlock()
+
+	if s.ctx != nil {
+		d3d11.IUnknownRelease(unsafe.Pointer(s.ctx), s.ctx.Vtbl.Release)
+	}
+	if s.dev != nil {
+		d3d11.IUnknownRelease(unsafe.Pointer(s.dev), s.dev.Vtbl.Release)
+	}
+	if debugDirectX {
+		d3d11.ReportLiveObjects()
+	}
+}
+
 type d3d11Context struct {
-	win *window
-	dev *d3d11.Device
-	ctx *d3d11.DeviceContext
+	win    *window
+	shared *d3d11SharedDev
+	dev    *d3d11.Device
+	ctx    *d3d11.DeviceContext
 
 	swchain       *d3d11.IDXGISwapChain
 	renderTarget  *d3d11.RenderTargetView
@@ -27,6 +91,15 @@ func init() {
 		priority: 1,
 		initializer: func(w *window) (context, error) {
 			hwnd, _, _ := w.HWND()
+			if s := retainD3D11Shared(); s != nil {
+				s.mu.Lock()
+				swchain, err := d3d11.CreateSwapChain(s.dev, hwnd)
+				s.mu.Unlock()
+				if err == nil {
+					return &d3d11Context{win: w, shared: s, dev: s.dev, ctx: s.ctx, swchain: swchain}, nil
+				}
+				releaseD3D11Shared(s)
+			}
 			var flags uint32
 			if debugDirectX {
 				flags |= d3d11.CREATE_DEVICE_DEBUG
@@ -44,7 +117,13 @@ func init() {
 				d3d11.IUnknownRelease(unsafe.Pointer(dev), dev.Vtbl.Release)
 				return nil, err
 			}
-			return &d3d11Context{win: w, dev: dev, ctx: ctx, swchain: swchain}, nil
+			s := &d3d11SharedDev{dev: dev, ctx: ctx, refs: 1}
+			d3d11SharedPool.mu.Lock()
+			if d3d11SharedPool.active == nil {
+				d3d11SharedPool.active = s
+			}
+			d3d11SharedPool.mu.Unlock()
+			return &d3d11Context{win: w, shared: s, dev: dev, ctx: ctx, swchain: swchain}, nil
 		},
 	})
 }
@@ -60,7 +139,11 @@ func (c *d3d11Context) RenderTarget() (gpu.RenderTarget, error) {
 }
 
 func (c *d3d11Context) Present() error {
-	return wrapErr(c.swchain.Present(1, 0))
+	err := wrapErr(c.swchain.Present(1, 0))
+	if err == gpu.ErrDeviceLost {
+		markD3D11SharedLost(c.shared)
+	}
+	return err
 }
 
 func wrapErr(err error) error {
@@ -77,6 +160,8 @@ func wrapErr(err error) error {
 }
 
 func (c *d3d11Context) Refresh() error {
+	c.shared.mu.Lock()
+	defer c.shared.mu.Unlock()
 	var width, height int
 	_, width, height = c.win.HWND()
 	if c.renderTarget != nil && width == c.width && height == c.height {
@@ -84,7 +169,11 @@ func (c *d3d11Context) Refresh() error {
 	}
 	c.releaseFBO()
 	if err := c.swchain.ResizeBuffers(0, 0, 0, d3d11.DXGI_FORMAT_UNKNOWN, 0); err != nil {
-		return wrapErr(err)
+		err = wrapErr(err)
+		if err == gpu.ErrDeviceLost {
+			markD3D11SharedLost(c.shared)
+		}
+		return err
 	}
 	c.width = width
 	c.height = height
@@ -104,27 +193,28 @@ func (c *d3d11Context) Refresh() error {
 }
 
 func (c *d3d11Context) Lock() error {
+	c.shared.mu.Lock()
 	c.ctx.OMSetRenderTargets(c.renderTarget, nil)
 	return nil
 }
 
-func (c *d3d11Context) Unlock() {}
+func (c *d3d11Context) Unlock() {
+	c.shared.mu.Unlock()
+}
 
 func (c *d3d11Context) Release() {
+	if c.shared != nil {
+		c.shared.mu.Lock()
+	}
 	c.releaseFBO()
 	if c.swchain != nil {
 		d3d11.IUnknownRelease(unsafe.Pointer(c.swchain), c.swchain.Vtbl.Release)
 	}
-	if c.ctx != nil {
-		d3d11.IUnknownRelease(unsafe.Pointer(c.ctx), c.ctx.Vtbl.Release)
-	}
-	if c.dev != nil {
-		d3d11.IUnknownRelease(unsafe.Pointer(c.dev), c.dev.Vtbl.Release)
+	if c.shared != nil {
+		c.shared.mu.Unlock()
+		releaseD3D11Shared(c.shared)
 	}
 	*c = d3d11Context{}
-	if debugDirectX {
-		d3d11.ReportLiveObjects()
-	}
 }
 
 func (c *d3d11Context) releaseFBO() {

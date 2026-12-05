@@ -27,10 +27,11 @@ type Backend struct {
 	}
 	outFormat vk.Format
 	staging   struct {
-		buf  *Buffer
-		mem  []byte
-		size int
-		cap  int
+		buf        *Buffer
+		mem        []byte
+		size       int
+		cap        int
+		idleFrames int
 	}
 	defers     []func(d vk.Device)
 	frameSig   vk.Semaphore
@@ -168,7 +169,29 @@ func newVulkanDevice(api driver.Vulkan) (driver.Device, error) {
 	return b, nil
 }
 
+const (
+	// maxRetainedStagingBytes bounds how much host-visible Vulkan staging
+	// memory stays allocated across quiet frames after a large image upload.
+	maxRetainedStagingBytes = 2 << 20
+	stagingIdleTrimFrames   = 4
+)
+
 func (b *Backend) BeginFrame(target driver.RenderTarget, clear bool, viewport image.Point) driver.Texture {
+	if b.staging.buf != nil && b.staging.cap > maxRetainedStagingBytes {
+		if b.staging.size <= maxRetainedStagingBytes {
+			b.staging.idleFrames++
+			if b.staging.idleFrames >= stagingIdleTrimFrames {
+				vk.UnmapMemory(b.dev, b.staging.buf.mem)
+				b.staging.buf.Release()
+				b.staging.buf = nil
+				b.staging.mem = nil
+				b.staging.cap = 0
+				b.staging.idleFrames = 0
+			}
+		} else {
+			b.staging.idleFrames = 0
+		}
+	}
 	b.staging.size = 0
 	b.cmdPool.used = 0
 	b.runDefers()

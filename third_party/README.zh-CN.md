@@ -28,6 +28,13 @@ Keel 自带它绘制界面所用的库的副本，这样可以直接修复和优
 
 ## 补丁
 
+- 跨平台共享 GPU 设备与 Vulkan staging 缓冲回收（`gio/app`、
+  `gio/gpu/internal/vulkan`）：将引用计数 GPU 设备共享从 Wayland 推广到
+  Windows D3D11（共享 `ID3D11Device`/`ID3D11DeviceContext`，配合互斥锁与
+  device-lost 失效重建）、macOS/iOS Metal（共享 `MTLDevice`/`MTLCommandQueue`）
+  以及 Linux/FreeBSD X11 Vulkan；并在 Vulkan 后端连续 4 帧未超过 2 MiB
+  staging 用量时释放超大临时 staging 缓冲，避免大图上传后长期占住宿主机可见显存。
+
 - Wayland 默认优先 Vulkan、跨窗口共享 Vulkan 设备与光标主题懒加载
   （`gio/app`、`gio/internal/vk`）：Wayland 下的 `(*window).NewContext`
   现在优先尝试 Vulkan，在硬件 Vulkan 不可用或失败时自动回退到 EGL/OpenGL

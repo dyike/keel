@@ -44,6 +44,15 @@ the prefixes above (see [docs/single-module.md](../docs/single-module.md)).
 
 ## Patches
 
+- Cross-platform shared GPU devices and Vulkan staging trim (`gio/app`,
+  `gio/gpu/internal/vulkan`): extend reference-counted GPU device sharing from
+  Wayland to Windows D3D11 (shared `ID3D11Device`/`ID3D11DeviceContext` with
+  context mutex and device-lost invalidation), macOS/iOS Metal (shared
+  `MTLDevice`/`MTLCommandQueue`), and Linux/FreeBSD X11 Vulkan. Trim oversized
+  host-visible Vulkan staging buffers (> 2 MiB) after 4 consecutive low-usage
+  frames so temporary large image uploads do not stay pinned for the window's
+  lifetime.
+
 - Wayland Vulkan-first backend, shared Vulkan device and lazy cursor loading
   (`gio/app`, `gio/internal/vk`): `(*window).NewContext` on Wayland now tries
   Vulkan before EGL/OpenGL and falls back to EGL when hardware Vulkan is
