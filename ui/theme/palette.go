@@ -59,11 +59,11 @@ func Light() Palette {
 // Dark returns an independent copy of the dark palette.
 func Dark() Palette {
 	return Palette{
-		PrimaryText: RGB(0x93c5fd), DangerText: RGB(0xfca5a5), CodeBg: RGB(0x161b22), CodeText: RGB(0xe6edf3), Bg: RGB(0x111827), Surface: RGB(0x1f2937),
-		Outline: color.NRGBA{R: 0x94, G: 0xa3, B: 0xb8, A: 0x14}, Border: color.NRGBA{R: 0x94, G: 0xa3, B: 0xb8, A: 0x1f},
-		Text: RGB(0xf3f4f6), Muted: RGB(0x9ca3af), Primary: RGB(0x2563eb), PrimaryHover: RGB(0x1d4ed8),
+		PrimaryText: RGB(0x93c5fd), DangerText: RGB(0xfca5a5), CodeBg: RGB(0x111113), CodeText: RGB(0xe8e8ed), Bg: RGB(0x141416), Surface: RGB(0x1b1b1e),
+		Outline: color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x16}, Border: color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x22},
+		Text: RGB(0xf4f4f6), Muted: RGB(0x9a9aa3), Primary: RGB(0x3b82f6), PrimaryHover: RGB(0x2563eb),
 		Danger: RGB(0xdc2626), DangerHover: RGB(0xb91c1c), Success: RGB(0x4ade80), Warning: RGB(0xfacc15), Info: RGB(0x7dd3fc),
-		Subtle: RGB(0x374151), SubtleHover: RGB(0x4b5563), OnColor: RGB(0xffffff), Highlight: RGB(0x1e3a5f), Scrim: color.NRGBA{A: 0x99}, Shadow: color.NRGBA{A: 0x8c},
+		Subtle: RGB(0x26262a), SubtleHover: RGB(0x323238), OnColor: RGB(0xffffff), Highlight: RGB(0x1e3554), Scrim: color.NRGBA{A: 0x99}, Shadow: color.NRGBA{A: 0x8c},
 		Chart: [8]color.NRGBA{RGB(0x3987e5), RGB(0xd95926), RGB(0x199e70), RGB(0xc98500), RGB(0xd55181), RGB(0x008300), RGB(0x9085e9), RGB(0xe66767)},
 	}
 }
