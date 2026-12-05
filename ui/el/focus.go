@@ -29,7 +29,10 @@ const allKeyModifiers = key.ModCtrl | key.ModCommand | key.ModShift | key.ModAlt
 // frame's padding or beside the text then focuses the text. The box shows the
 // text cursor; it gets no role and no Tab stop. It needs an ID of its own.
 // An Input already does this for its own padding.
-func (s *Styled[T]) FocusOnPress(id string) *T { s.node().focusOnPress = id; return s.self }
+func (s *Styled[T]) FocusOnPress(id string) *T {
+	s.node().ensureExtra().focusOnPress = id
+	return s.self
+}
 
 // Focusable adds the element to the native Tab order and focuses it on press.
 // Input and TextArea already manage their native editor focus.
@@ -56,23 +59,31 @@ func (s *Styled[T]) TabStop(on bool) *T {
 // TabIndex orders stops by ascending index, with tree order breaking ties.
 // Negative indexes skip Tab traversal. The default index is zero.
 func (s *Styled[T]) TabIndex(index int) *T {
-	s.node().tabConfigured, s.node().tabIndex = true, index
+	n := s.node()
+	n.tabConfigured = true
+	n.ensureExtra().tabIndex = index
 	return s.self
 }
 
 // OnKey handles keys from a focused Focusable element, bubbling through its
 // ancestors. Return true to stop bubbling and suppress default activation.
 // Tab remains platform focus navigation; use Context.Shortcut for global keys.
-func (s *Styled[T]) OnKey(fn func(KeyEvent) bool) *T { s.node().onKey = fn; return s.self }
+func (s *Styled[T]) OnKey(fn func(KeyEvent) bool) *T {
+	s.node().ensureExtra().onKey = fn
+	return s.self
+}
 
 // FocusStyle sets a visual keyboard/programmatic focus style, like Hover.
 // Pointer focus on non-input elements does not show it. Inputs always show it.
 // It does not change layout.
 // The default focus style is a 2dp Primary border inside the element bounds.
-func (s *Styled[T]) FocusStyle(fn func(*Style)) *T { s.node().focus = fn; return s.self }
+func (s *Styled[T]) FocusStyle(fn func(*Style)) *T { s.node().ensureExtra().focus = fn; return s.self }
 
-func (s *Styled[T]) Disabled(v bool) *T               { s.node().disabled = v; return s.self }
-func (s *Styled[T]) DisabledStyle(fn func(*Style)) *T { s.node().disabledStyle = fn; return s.self }
+func (s *Styled[T]) Disabled(v bool) *T { s.node().disabled = v; return s.self }
+func (s *Styled[T]) DisabledStyle(fn func(*Style)) *T {
+	s.node().ensureExtra().disabledStyle = fn
+	return s.self
+}
 
 // FocusWithin reports whether the element with id, or anything inside it,
 // had focus in the last painted frame. Tooltips use it for keyboard focus.
@@ -163,7 +174,7 @@ func (r *RootWidget) prepareKeysInert(n *Node, parent *elemState, disabled, iner
 	n.effectiveDisabled = disabled || n.disabled || n.style.hidden || n.style.revealSet && n.style.reveal <= 0
 	n.disabledRoot = n.effectiveDisabled && !disabled
 	st := r.store.of(n)
-	if n.id != "" || n.isFocusable() || n.onKey != nil || n.input != nil || n.interactive() || n.onScroll != nil || n.style.scrollX || n.style.scrollY {
+	if n.id != "" || n.isFocusable() || n.onKeyVal() != nil || n.input != nil || n.interactive() || n.onScrollVal() != nil || n.style.scrollX || n.style.scrollY {
 		st = r.store.get(n.key)
 		n.state = st
 	}
@@ -173,23 +184,38 @@ func (r *RootWidget) prepareKeysInert(n *Node, parent *elemState, disabled, iner
 	if st != nil && r.e.gtx.Enabled() {
 		st.id = n.id
 		st.scrollableX, st.scrollableY = n.style.scrollX, n.style.scrollY
+		if n.style.scrollX || n.style.scrollY {
+			st.ensureScroll()
+		}
 		st.disabled = n.effectiveDisabled || n.effectiveInert
 		st.focusable = n.isFocusable() && n.input == nil
-		st.onKey, st.keyParent = n.onKey, parent
-		st.onContextMenu, st.contextButton = n.onContextMenu, n.contextButton
-		st.onClick, st.onDoubleClick, st.onDrag = n.onClick, n.onDoubleClick, n.onDrag
-		st.onScroll = n.onScroll
-		if (st.dragAccept == nil) != (n.dragPredicate() == nil) {
-			st.drag = gesture.Drag{}
-			st.conditionalDrag = conditionalDrag{}
-			st.fresh = true
-		}
-		st.dragAccept = n.dragPredicate()
-		if n.dragMotion != nil {
-			if n.onDrag != nil || n.dragAccept != nil {
-				panic("el: Draggable cannot be combined with OnDrag or DragAccept")
+		st.onKey, st.keyParent = n.onKeyVal(), parent
+		st.onContextMenu, st.contextButton = n.onContextMenuVal(), n.contextButtonVal()
+		st.onClick, st.onDoubleClick = n.onClick, n.onDoubleClickVal()
+		st.onScroll = n.onScrollVal()
+		if n.onDragVal() != nil || n.dragPredicate() != nil || n.dragMotion != nil {
+			ds := st.ensureDrag()
+			ds.onDrag = n.onDragVal()
+			if (ds.dragAccept == nil) != (n.dragPredicate() == nil) {
+				ds.drag = gesture.Drag{}
+				ds.conditionalDrag = conditionalDrag{}
+				st.fresh = true
 			}
-			st.prepareDrag(*n.dragMotion)
+			ds.dragAccept = n.dragPredicate()
+			if n.dragMotion != nil {
+				if n.onDragVal() != nil || n.dragAcceptVal() != nil {
+					panic("el: Draggable cannot be combined with OnDrag or DragAccept")
+				}
+				st.prepareDrag(*n.dragMotion)
+			}
+		} else if st.dragElemState != nil {
+			st.onDrag = nil
+			if st.dragAccept != nil {
+				st.drag = gesture.Drag{}
+				st.conditionalDrag = conditionalDrag{}
+				st.dragAccept = nil
+				st.fresh = true
+			}
 		}
 		if st.disabled {
 			if st.dragMotion != nil {
@@ -200,16 +226,20 @@ func (r *RootWidget) prepareKeysInert(n *Node, parent *elemState, disabled, iner
 			}
 			st.pressedKey = ""
 			st.click = gesture.Click{}
-			st.drag = gesture.Drag{}
-			st.conditionalDrag = conditionalDrag{}
-			st.scrollbarX, st.scrollbarY = scrollbarState{}, scrollbarState{}
+			if st.dragElemState != nil {
+				st.drag = gesture.Drag{}
+				st.conditionalDrag = conditionalDrag{}
+			}
+			if st.scrollElemState != nil {
+				st.scrollbarX, st.scrollbarY = scrollbarState{}, scrollbarState{}
+			}
 			st.fresh = true
 			if r.e.gtx.Focused(st) || (st.editor != nil && r.e.gtx.Focused(st.editor)) {
 				r.e.gtx.Execute(key.FocusCmd{})
 			}
 		}
 	}
-	if st != nil && (n.isFocusable() || n.onKey != nil || n.style.scrollX || n.style.scrollY) {
+	if st != nil && (n.isFocusable() || n.onKeyVal() != nil || n.style.scrollX || n.style.scrollY) {
 		parent = st
 	}
 	for _, c := range n.children {

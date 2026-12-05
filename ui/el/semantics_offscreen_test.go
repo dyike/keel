@@ -35,3 +35,19 @@ func benchmarkScrollFrame(b *testing.B, accessibility bool) {
 
 func BenchmarkScrollFrame(b *testing.B)              { benchmarkScrollFrame(b, false) }
 func BenchmarkScrollFrameAccessibility(b *testing.B) { benchmarkScrollFrame(b, true) }
+
+// Regression test: measuring an embedded root with accessibility enabled paints
+// off-screen semantics for ScrollY nodes whose scrollElemState has not been
+// initialized by a live frame yet.
+func TestPaintSemanticsDisabledMeasureScroll(t *testing.T) {
+	loop.SetAccessibility(true)
+	defer loop.SetAccessibility(false)
+	inner := Embed(ViewFunc(func(*Context) Element {
+		return Div().ScrollY().Child(Text("row"))
+	}))
+	outer := Root(ViewFunc(func(*Context) Element {
+		return Div().Child(Widget(inner))
+	}))
+	h := uitest.NewFunc(func(gtx core.C) { outer.Layout(gtx) })
+	h.Frame()
+}

@@ -168,6 +168,9 @@ func (s *scrollbarState) paint(gtx core.C, track image.Rectangle, horizontal boo
 }
 
 func (st *elemState) scrollKey(gtx core.C, ev key.Event) bool {
+	if st.scrollElemState == nil {
+		return false
+	}
 	if ev.Modifiers & ^key.ModShift != 0 {
 		return false
 	}
@@ -212,6 +215,7 @@ func (st *elemState) scrollKey(gtx core.C, ev key.Event) bool {
 }
 
 func (st *elemState) scrollbarVisibility(gtx core.C, n *Node, viewportHovered, animate bool) (ScrollbarMode, bool, float32) {
+	st.ensureScroll()
 	mode := resolveScrollbars(n.style.scrollbarMode, n.style.scrollbarModeSet)
 	if mode == ScrollbarHidden {
 		st.scrollAlpha = 0

@@ -52,11 +52,11 @@ func (r *RootWidget) collectTabTargets(roots []*Node) ([]tabTarget, bool) {
 		if n.effectiveDisabled || n.style.hidden {
 			return
 		}
-		if s := owner.store.of(n); s != nil && !s.blocked && s.keyFrame+1 >= owner.store.frame && s.keyFrame > 0 && !n.tabSkip && n.tabIndex >= 0 {
+		if s := owner.store.of(n); s != nil && !s.blocked && s.keyFrame+1 >= owner.store.frame && s.keyFrame > 0 && !n.tabSkip && n.tabIndexVal() >= 0 {
 			if n.input != nil {
-				targets = append(targets, tabTarget{s.editor, s, n.tabIndex})
+				targets = append(targets, tabTarget{s.editor, s, n.tabIndexVal()})
 			} else if n.isFocusable() {
-				targets = append(targets, tabTarget{s, s, n.tabIndex})
+				targets = append(targets, tabTarget{s, s, n.tabIndexVal()})
 			}
 		}
 		// Retained page roots remain independent stores, but their visible

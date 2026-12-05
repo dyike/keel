@@ -31,6 +31,7 @@ func (e *engine) updateInputScrollbar(n *Node, st *elemState, size image.Point, 
 	if !ok || !n.input.multiline {
 		return
 	}
+	st.ensureScroll()
 	offset := sc.ScrollOffset()
 	maximum := max(0, sc.ScrollBounds().Max.Y)
 	delta := st.scroll.Update(e.gtx.Metric, e.gtx.Source, e.gtx.Now, gesture.Vertical, pointer.ScrollRange{}, pointer.ScrollRange{Min: -offset.Y, Max: maximum - offset.Y})
@@ -56,6 +57,7 @@ func (e *engine) paintInputScrollbar(n *Node, st *elemState, size image.Point, t
 	if !ok || !n.input.multiline {
 		return
 	}
+	st.ensureScroll()
 	offset := sc.ScrollOffset().Y
 	if offset != st.scrollY || st.scrollbarY.active {
 		st.scrollVisibleUntil = e.gtx.Now.Add(ScrollbarLinger)

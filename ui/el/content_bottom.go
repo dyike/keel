@@ -3,7 +3,7 @@ package el
 // contentBottom resolves after measurement, so the first frame and changing
 // heights use current geometry. place only traverses descendants, never parents.
 func (e *engine) contentBottom(n *Node) int {
-	target := n.style.contentBottom
+	target := n.style.contentBottomNode()
 	if target == nil || target == n {
 		return n.size.Y
 	}

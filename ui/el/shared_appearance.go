@@ -27,8 +27,8 @@ type sharedAppearance struct {
 }
 
 func (e *engine) sharedAppearance(n *Node) sharedAppearance {
-	if n.palette != nil {
-		defer theme.Scope(*n.palette)()
+	if pal := n.paletteVal(); pal != nil {
+		defer theme.Scope(*pal)()
 	}
 	st := n.style
 	a := sharedAppearance{
@@ -36,14 +36,14 @@ func (e *engine) sharedAppearance(n *Node) sharedAppearance {
 		text:    st.text.color.or(e.paintTextColor.or(n.textStyle.color.or(theme.Text))),
 		opacity: 1,
 	}
-	if st.gradient != nil {
+	if g := st.gradientVal(); g != nil {
 		a.gradientSet = true
-		g := *st.gradient
-		angle := float64(g.Angle) * math.Pi / 180
+		gv := *g
+		angle := float64(gv.Angle) * math.Pi / 180
 		dx, dy := math.Cos(angle), math.Sin(angle)
 		w, h := float64(n.size.X), float64(n.size.Y)
 		half := (math.Abs(w*dx) + math.Abs(h*dy)) / 2
-		a.gradient = sharedGradient{g.From, g.To, f32.Pt(float32(.5-dx*half/w), float32(.5-dy*half/h)), f32.Pt(float32(.5+dx*half/w), float32(.5+dy*half/h))}
+		a.gradient = sharedGradient{gv.From, gv.To, f32.Pt(float32(.5-dx*half/w), float32(.5-dy*half/h)), f32.Pt(float32(.5+dx*half/w), float32(.5+dy*half/h))}
 	}
 	if st.opacitySet {
 		a.opacity = st.opacity
@@ -54,11 +54,11 @@ func (e *engine) sharedAppearance(n *Node) sharedAppearance {
 			a.corners[i] = float32(r) / side
 		}
 		a.borderWidth = float32(e.dp(st.borderWidth)) / side
-		if st.shadow != nil {
-			a.shadowOffset = float32(e.dp(st.shadow.Offset)) / side
-			a.shadowBlur = float32(e.dp(st.shadow.Blur)) / side
+		if sh := st.shadowVal(); sh != nil {
+			a.shadowOffset = float32(e.dp(sh.Offset)) / side
+			a.shadowBlur = float32(e.dp(sh.Blur)) / side
 			a.shadowColor = theme.Shadow
-			a.shadowLayers = float32(min(max(e.dp(st.shadow.Blur)/2, 3), 16))
+			a.shadowLayers = float32(min(max(e.dp(sh.Blur)/2, 3), 16))
 		}
 	}
 	return a
@@ -121,7 +121,7 @@ func (e *engine) sharedPaintStyle(n *Node, st Style) Style {
 	a := s.look
 	st.bg, st.borderColor = some(a.background), a.border
 	if a.gradientSet {
-		st.sharedGradient = &s.look.gradient
+		st.ensureExtra().sharedGradient = &s.look.gradient
 	}
 	// ContentTransition interpolates glyph colors with its own content tracks.
 	if n.content == nil {
@@ -136,7 +136,7 @@ func (e *engine) sharedPaintStyle(n *Node, st Style) Style {
 	for i, r := range a.corners {
 		radii[i] = r * side
 	}
-	st.corners = some(radii)
+	st.ensureExtra().corners = some(radii)
 	st.borderWidth = a.borderWidth * side
 	return st
 }
@@ -165,8 +165,8 @@ func (e *engine) sharedShadow(n *Node) (theme.Elevation, color.NRGBA, int, bool)
 			return theme.Elevation{Offset: a.shadowOffset * side, Blur: a.shadowBlur * side}, a.shadowColor, max(1, int(math.Round(float64(a.shadowLayers)))), a.shadowColor.A > 0
 		}
 	}
-	if n.style.shadow != nil {
-		return *n.style.shadow, theme.Shadow, 0, true
+	if sh := n.style.shadowVal(); sh != nil {
+		return *sh, theme.Shadow, 0, true
 	}
 	return theme.Elevation{}, color.NRGBA{}, 0, false
 }

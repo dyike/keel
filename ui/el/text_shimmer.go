@@ -31,12 +31,12 @@ func (t *TextEl) Shimmer(phase, spread float32, highlight color.NRGBA) *TextEl {
 	if math.IsNaN(float64(spread)) {
 		return t
 	}
-	t.node().shimmer = &textShimmer{min(max(phase, 0), 1), spread, highlight}
+	t.node().ensureExtra().shimmer = &textShimmer{min(max(phase, 0), 1), spread, highlight}
 	return t
 }
 
 func (e *engine) paintShimmerText(n *Node, g layout.Context, size image.Point) {
-	s := n.shimmer
+	s := n.shimmerVal()
 	lb := e.label(n, n.text)
 	shaper := lb.Shaper
 	shaper.LayoutString(text.Parameters{Font: lb.Font, PxPerEm: fixed.I(g.Sp(lb.TextSize)), MaxLines: lb.MaxLines, Truncator: lb.Truncator, Alignment: lb.Alignment, WrapPolicy: lb.WrapPolicy, MaxWidth: size.X, Locale: g.Locale, LineHeight: fixed.I(g.Sp(lb.LineHeight)), LineHeightScale: lb.LineHeightScale}, lb.Text)

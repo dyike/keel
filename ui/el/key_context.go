@@ -11,7 +11,10 @@ import (
 // KeyContext names a keymap scope inherited by descendants. Nested scopes
 // override outer ones per action; an empty name adds no scope. Pair it with
 // core.BindIn and Context.ActionAt for focused command handling.
-func (s *Styled[T]) KeyContext(name string) *T { s.node().keyContext = name; return s.self }
+func (s *Styled[T]) KeyContext(name string) *T {
+	s.node().ensureExtra().keyContext = name
+	return s.self
+}
 
 type actionKeyHint struct {
 	action, target string
@@ -25,7 +28,7 @@ type actionKeyHint struct {
 // must return display-only content, without declaring overlays or shortcuts.
 func KeyHint(action, targetID string, build func(chord string) Element) *DivEl {
 	e := Div()
-	e.node().keyHint = &actionKeyHint{action: action, target: targetID, build: build}
+	e.node().ensureExtra().keyHint = &actionKeyHint{action: action, target: targetID, build: build}
 	return e
 }
 
@@ -111,8 +114,8 @@ func (cx *Context) prepareActionBindings(tree *Node) {
 		if n.style.hidden || n.disabled || n.inert {
 			return
 		}
-		if n.keyContext != "" {
-			contexts = append([]string{n.keyContext}, contexts...)
+		if kc := n.keyContextVal(); kc != "" {
+			contexts = append([]string{kc}, contexts...)
 		}
 		if n.id != "" {
 			// Each scope prepends into its own slice; descendants never mutate
@@ -129,7 +132,7 @@ func (cx *Context) prepareActionBindings(tree *Node) {
 	}
 	var resolve func(*Node)
 	resolve = func(n *Node) {
-		if hint := n.keyHint; hint != nil {
+		if hint := n.keyHintVal(); hint != nil {
 			n.children = nil
 			if target, ok := cx.bindingTargets[hint.target]; ok && hint.build != nil {
 				if chords := core.BindingsIn(hint.action, target.contexts...); len(chords) > 0 {
@@ -151,7 +154,7 @@ func (cx *Context) prepareActionBindings(tree *Node) {
 }
 
 func hasKeyHint(n *Node) bool {
-	if n.keyHint != nil {
+	if n.keyHintVal() != nil {
 		return true
 	}
 	for _, c := range n.children {

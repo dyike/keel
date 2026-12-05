@@ -6,7 +6,7 @@ import (
 )
 
 func (e *engine) layoutChildren(n *Node, innerW, innerH, limW, limH int) image.Point {
-	if n.style.grid > 0 {
+	if n.style.gridCount() > 0 {
 		return e.grid(n, innerW, limW, limH)
 	}
 	if n.style.wrap {
@@ -18,7 +18,8 @@ func (e *engine) layoutChildren(n *Node, innerW, innerH, limW, limH int) image.P
 func (e *engine) wrap(n *Node, width, limW, limH int) image.Point {
 	var scratch [16]*Node
 	kids := inFlow(n, scratch[:0])
-	n.flowPositions = slices.Grow(n.flowPositions[:0], len(kids))[:len(kids)]
+	ex := n.ensureExtra()
+	ex.flowPositions = slices.Grow(ex.flowPositions[:0], len(kids))[:len(kids)]
 	limit := limW
 	if width >= 0 {
 		limit = width
@@ -67,7 +68,7 @@ func (e *engine) wrap(n *Node, width, limW, limH int) image.Point {
 		}
 		positions := e.rowPositions(&line, size)
 		for j, p := range positions {
-			n.flowPositions[first+j] = p.Add(image.Pt(0, result.Y))
+			ex.flowPositions[first+j] = p.Add(image.Pt(0, result.Y))
 		}
 		result.X = max(result.X, size.X)
 		result.Y += size.Y
@@ -135,11 +136,12 @@ func (e *engine) rowPositions(n *Node, size image.Point) []image.Point {
 func (e *engine) grid(n *Node, width, limW, limH int) image.Point {
 	var scratch [16]*Node
 	kids := inFlow(n, scratch[:0])
-	n.flowPositions = slices.Grow(n.flowPositions[:0], len(kids))[:len(kids)]
+	ex := n.ensureExtra()
+	ex.flowPositions = slices.Grow(ex.flowPositions[:0], len(kids))[:len(kids)]
 	if len(kids) == 0 {
 		return image.Point{}
 	}
-	columns := n.style.grid
+	columns := n.style.gridCount()
 	colGap := e.dp(n.style.colGapDp())
 	rowGap := e.dp(n.style.rowGapDp())
 
@@ -172,8 +174,8 @@ func (e *engine) grid(n *Node, width, limW, limH int) image.Point {
 	}
 	cursorRow, cursorCol, totalRows := 0, 0, 0
 	for i, c := range kids {
-		cSpan := min(max(c.style.colSpan, 1), columns)
-		rSpan := max(c.style.rowSpan, 1)
+		cSpan := min(max(c.style.colSpanVal(), 1), columns)
+		rSpan := max(c.style.rowSpanVal(), 1)
 		r, col := cursorRow, cursorCol
 		for !fits(r, col, cSpan, rSpan) {
 			col++
@@ -208,13 +210,14 @@ func (e *engine) grid(n *Node, width, limW, limH int) image.Point {
 	flexWeight := make([]float32, columns)
 	isAutoTrack := make([]bool, columns)
 	isFixedTrack := make([]bool, columns)
-	if len(n.style.gridCols) == 0 {
+	gridCols := n.style.gridColsSlice()
+	if len(gridCols) == 0 {
 		for i := range flexWeight {
 			flexWeight[i] = 1
 		}
 	} else {
 		for i := 0; i < columns; i++ {
-			t := n.style.gridCols[i]
+			t := gridCols[i]
 			switch t.kind {
 			case dpLen, spLen, fracLen:
 				if px := t.px(e.m, available); px >= 0 {
@@ -409,7 +412,7 @@ func (e *engine) grid(n *Node, width, limW, limH int) image.Point {
 		case End:
 			y = cellHeight - c.size.Y - b
 		}
-		n.flowPositions[i] = image.Pt(colX[starts[i]]+l, rowY[rowStarts[i]]+y)
+		ex.flowPositions[i] = image.Pt(colX[starts[i]]+l, rowY[rowStarts[i]]+y)
 	}
 	return result
 }

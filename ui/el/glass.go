@@ -45,7 +45,7 @@ func (e *engine) nativeGlassWindow() core.NativeGlassControls {
 }
 
 func (e *engine) paintGlassShadow(st Style, rect image.Rectangle, radius corners) {
-	if rect.Empty() || st.glass.Style == GlassNone {
+	if rect.Empty() || st.glassStyle() == GlassNone {
 		return
 	}
 	shadowAlpha := uint8(24)
@@ -72,11 +72,11 @@ func clampByte(v int) uint8 {
 }
 
 func (e *engine) paintGlass(st Style, rect image.Rectangle, radius corners, interactive bool) {
-	if rect.Empty() || st.glass.Style == GlassNone {
+	if rect.Empty() || st.glassStyle() == GlassNone {
 		return
 	}
 	ops := e.gtx.Ops
-	g := st.glass
+	g := st.extra.glass
 	dark := isDarkSurface()
 	boost := g.Boost
 	if boost < 0 {

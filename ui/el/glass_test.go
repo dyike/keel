@@ -44,8 +44,8 @@ func TestGlassSurfaceStylesPaintInLightAndDarkThemes(t *testing.T) {
 			if d.Size != image.Pt(300, 120) {
 				t.Fatalf("size = %v", d.Size)
 			}
-			if box.n.style.glass.Style != tc.style {
-				t.Fatalf("glass style = %v, want %v", box.n.style.glass.Style, tc.style)
+			if box.n.style.glassStyle() != tc.style {
+				t.Fatalf("glass style = %v, want %v", box.n.style.glassStyle(), tc.style)
 			}
 		})
 	}

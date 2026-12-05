@@ -3,7 +3,6 @@ package el
 import (
 	"image/color"
 
-	"github.com/dyike/keel/gio/font"
 	"github.com/dyike/keel/ui/theme"
 
 	"github.com/dyike/keel/gio/io/pointer"
@@ -85,56 +84,199 @@ const (
 	FirstLine     // row cross axis only: line up first lines of text; children without text center on it
 )
 
+// styleExtra holds rare Style modifiers (grid, Liquid Glass, per-corner radii,
+// absolute edge offsets, gradients, shadows, cursors, pinning, translations,
+// scroll versions), allocated lazily and pooled in nodeArena.
+type styleExtra struct {
+	gridCols                 []Length
+	sharedGradient           *sharedGradient // paint-only shared handoff
+	contentBottom            *Node
+	controlledScroll         *[2]float32
+	gradient                 *theme.Gradient // painted instead of bg when set
+	shadow                   *theme.Elevation
+	cursor                   pointer.Cursor
+	grid, colSpan, rowSpan   int
+	pinX                     int // -1 left, +1 right of nearest horizontal viewport
+	endVersion, keepVersion  int // ScrollToEndOn; jumps to the end when it changes
+	colGap, rowGap           optional[float32]
+	top, right, bottom, left optional[float32]
+	corners                  optional[[4]float32]
+	glass                    GlassSurface
+	translate                [2]float32
+	aspectRatio              float32
+	pinOffset                float32
+}
+
 // Style is everything an element can look like. Build it with the methods
 // shared by all elements (see Styled); Hover and Active take a func that
 // changes a Style, whose methods mirror the element ones.
 type Style struct {
-	sharedGradient          *sharedGradient // paint-only shared handoff
-	reveal                  float32
-	revealSet               bool
-	wrap                    bool
-	wrapFit                 bool
-	grid                    int
-	gridCols                []Length
-	colSpan                 int
-	rowSpan                 int
-	row                     bool // lay children out left to right; default top to bottom
-	w, h, minW, minH        Length
-	aspectRatio             float32
-	maxW, maxH              Length
-	pad, margin             Edges
-	gap                     float32
-	colGap, rowGap          optional[float32]
-	grow, shrink            float32
-	justify, align          Align
-	alignSet                bool // align was set by Items; see crossAlign
-	selfAlign               optional[Align]
-	contentBottom           *Node
-	scrollX, scrollY        bool
-	scrollbarMode           ScrollbarMode
-	scrollbarModeSet        bool
-	controlledScroll        *[2]float32
-	pinX                    int // -1 left, +1 right of nearest horizontal viewport
-	translate               [2]float32
-	pinOffset               float32
-	stickBottom             bool
-	endVersion, keepVersion int // ScrollToEndOn; jumps to the end when it changes
-	absolute                bool
-	top, right, bottom      optional[float32]
-	left                    optional[float32]
-	bg                      optional[color.NRGBA]
-	corners                 optional[[4]float32] // per-corner radii; overrides radius
-	gradient                *theme.Gradient      // painted instead of bg when set
-	glass                   GlassSurface         // Liquid Glass control surface
-	borderWidth, radius     float32
-	borderColor             color.NRGBA
-	borderDashed            bool
-	cursor                  pointer.Cursor
-	hidden                  bool
-	shadow                  *theme.Elevation
-	opacity                 float32
-	opacitySet              bool
-	text                    textStyle
+	extra *styleExtra // rare modifiers, allocated lazily and pooled in nodeArena
+
+	w, h, minW, minH Length
+	maxW, maxH       Length
+	pad, margin      Edges
+	text             textStyle
+
+	reveal      float32
+	gap         float32
+	grow        float32
+	shrink      float32
+	borderWidth float32
+	radius      float32
+	opacity     float32
+	borderColor color.NRGBA
+	bg          optional[color.NRGBA]
+
+	justify, align   Align
+	selfAlign        optional[Align]
+	scrollbarMode    ScrollbarMode
+	revealSet        bool
+	wrap             bool
+	wrapFit          bool
+	row              bool // lay children out left to right; default top to bottom
+	alignSet         bool // align was set by Items; see crossAlign
+	scrollX, scrollY bool
+	scrollbarModeSet bool
+	stickBottom      bool
+	absolute         bool
+	borderDashed     bool
+	hidden           bool
+	opacitySet       bool
+}
+
+func (s *Style) ensureExtra() *styleExtra {
+	if s.extra == nil {
+		if buildingArena.pooled() {
+			s.extra = buildingArena.styleExtras.alloc()
+		} else {
+			s.extra = new(styleExtra)
+		}
+	}
+	return s.extra
+}
+
+func (s *Style) ensureGlass() *GlassSurface {
+	return &s.ensureExtra().glass
+}
+
+func (s *Style) glassStyle() GlassStyle {
+	if s.extra == nil {
+		return GlassNone
+	}
+	return s.extra.glass.Style
+}
+
+func (s *Style) gridCount() int {
+	if s.extra == nil {
+		return 0
+	}
+	return s.extra.grid
+}
+
+func (s *Style) gridColsSlice() []Length {
+	if s.extra == nil {
+		return nil
+	}
+	return s.extra.gridCols
+}
+
+func (s *Style) colSpanVal() int {
+	if s.extra == nil {
+		return 0
+	}
+	return s.extra.colSpan
+}
+
+func (s *Style) rowSpanVal() int {
+	if s.extra == nil {
+		return 0
+	}
+	return s.extra.rowSpan
+}
+
+func (s *Style) pinXVal() int {
+	if s.extra == nil {
+		return 0
+	}
+	return s.extra.pinX
+}
+
+func (s *Style) pinOffsetVal() float32 {
+	if s.extra == nil {
+		return 0
+	}
+	return s.extra.pinOffset
+}
+
+func (s *Style) endVersionVal() int {
+	if s.extra == nil {
+		return 0
+	}
+	return s.extra.endVersion
+}
+
+func (s *Style) keepVersionVal() int {
+	if s.extra == nil {
+		return 0
+	}
+	return s.extra.keepVersion
+}
+
+func (s *Style) controlledScrollVal() *[2]float32 {
+	if s.extra == nil {
+		return nil
+	}
+	return s.extra.controlledScroll
+}
+
+func (s *Style) contentBottomNode() *Node {
+	if s.extra == nil {
+		return nil
+	}
+	return s.extra.contentBottom
+}
+
+func (s *Style) aspectRatioVal() float32 {
+	if s.extra == nil {
+		return 0
+	}
+	return s.extra.aspectRatio
+}
+
+func (s *Style) translateVal() [2]float32 {
+	if s.extra == nil {
+		return [2]float32{}
+	}
+	return s.extra.translate
+}
+
+func (s *Style) cursorVal() pointer.Cursor {
+	if s.extra == nil {
+		return pointer.CursorDefault
+	}
+	return s.extra.cursor
+}
+
+func (s *Style) gradientVal() *theme.Gradient {
+	if s.extra == nil {
+		return nil
+	}
+	return s.extra.gradient
+}
+
+func (s *Style) sharedGradientVal() *sharedGradient {
+	if s.extra == nil {
+		return nil
+	}
+	return s.extra.sharedGradient
+}
+
+func (s *Style) shadowVal() *theme.Elevation {
+	if s.extra == nil {
+		return nil
+	}
+	return s.extra.shadow
 }
 
 // Optional values stay inline. Presence is independent of the value: transparent
@@ -156,14 +298,15 @@ func (o optional[T]) or(fallback T) T {
 
 // textStyle is inherited by descendants unless they set their own.
 type textStyle struct {
-	align      optional[Align]
-	color      optional[color.NRGBA]
-	size       unit.Sp
-	weight     optional[font.Weight]
-	mono       optional[bool]
-	italic     optional[bool]
-	lineHeight float32 // multiple of the size; 0 keeps the font's own
-	lines      int
+	size       unit.Sp               // 4
+	lineHeight float32               // 4: multiple of the size; 0 keeps the font's own
+	lines      int32                 // 4
+	color      optional[color.NRGBA] // 5
+	weight     int16                 // 2
+	weightSet  bool                  // 1
+	align      optional[Align]       // 2
+	mono       optional[bool]        // 2
+	italic     optional[bool]        // 2
 }
 
 func (t textStyle) inherit(parent textStyle) textStyle {
@@ -176,8 +319,8 @@ func (t textStyle) inherit(parent textStyle) textStyle {
 	if t.size == 0 {
 		t.size = parent.size
 	}
-	if !t.weight.set {
-		t.weight = parent.weight
+	if !t.weightSet {
+		t.weight, t.weightSet = parent.weight, parent.weightSet
 	}
 	if !t.mono.set {
 		t.mono = parent.mono
@@ -196,7 +339,10 @@ func (t textStyle) inherit(parent textStyle) textStyle {
 
 // Visual changes, usable in Hover and Active. They return the Style so calls chain.
 func (s *Style) Bg(c color.NRGBA) *Style {
-	s.bg, s.gradient, s.sharedGradient = some(c), nil, nil
+	s.bg = some(c)
+	if s.extra != nil {
+		s.extra.gradient, s.extra.sharedGradient = nil, nil
+	}
 	return s
 }
 
@@ -205,7 +351,8 @@ func (s *Style) Bg(c color.NRGBA) *Style {
 // theme's optional gradient can be passed as is.
 func (s *Style) BgGradient(g theme.Gradient) *Style {
 	if !g.IsZero() {
-		s.gradient, s.sharedGradient = &g, nil
+		ex := s.ensureExtra()
+		ex.gradient, ex.sharedGradient = &g, nil
 	}
 	return s
 }
@@ -215,13 +362,13 @@ func (s *Style) TextColor(c color.NRGBA) *Style   { s.text.color = some(c); retu
 // GlassBoost lifts the specular luminance of a Liquid Glass surface (0..1),
 // intended for Hover and Active style callbacks.
 func (s *Style) GlassBoost(boost float32) *Style {
-	s.glass.Boost = boost
+	s.ensureGlass().Boost = boost
 	return s
 }
 
 // GlassTint sets the translucent tint color of a Liquid Glass surface.
 func (s *Style) GlassTint(c color.NRGBA) *Style {
-	s.glass.Tint = c
+	s.ensureGlass().Tint = c
 	return s
 }
 
@@ -240,7 +387,7 @@ func (s *Style) crossAlign() Align {
 	if s.alignSet {
 		return s.align
 	}
-	if s.row && s.grid == 0 {
+	if s.row && s.gridCount() == 0 {
 		return Center
 	}
 	return Stretch
@@ -255,5 +402,16 @@ func (s *Style) itemAlign(parent Align) Align {
 	return parent
 }
 
-func (s *Style) colGapDp() float32 { return s.colGap.or(s.gap) }
-func (s *Style) rowGapDp() float32 { return s.rowGap.or(s.gap) }
+func (s *Style) colGapDp() float32 {
+	if s.extra != nil && s.extra.colGap.set {
+		return s.extra.colGap.value
+	}
+	return s.gap
+}
+
+func (s *Style) rowGapDp() float32 {
+	if s.extra != nil && s.extra.rowGap.set {
+		return s.extra.rowGap.value
+	}
+	return s.gap
+}

@@ -15,6 +15,44 @@ type nodeArena struct {
 	texts       frameHandles[TextEl]
 	inputs      frameHandles[InputEl]
 	widgets     frameHandles[WidgetEl]
+	styleExtras extraPool[styleExtra]
+	nodeExtras  extraPool[nodeExtra]
+}
+
+// extraPool recycles cold per-node extension structs across build passes so
+// nodes that never set rare modifiers pay zero memory, while warmed builds
+// that do use them make zero per-node heap allocations.
+type extraPool[T any] struct {
+	chunks      []*[nodeChunkSize]T
+	used, dirty int
+}
+
+func (p *extraPool[T]) begin() {
+	p.dirty = max(p.dirty, p.used)
+	p.used = 0
+}
+
+func (p *extraPool[T]) alloc() *T {
+	chunk, slot := p.used/nodeChunkSize, p.used%nodeChunkSize
+	if chunk == len(p.chunks) {
+		p.chunks = append(p.chunks, new([nodeChunkSize]T))
+	}
+	v := &p.chunks[chunk][slot]
+	p.used++
+	var zero T
+	*v = zero
+	return v
+}
+
+func (p *extraPool[T]) finish() {
+	keep := min(len(p.chunks), (p.used+nodeChunkSize-1)/nodeChunkSize+1)
+	var zero T
+	for i, end := p.used, max(p.dirty, p.used); i < end; i++ {
+		p.chunks[i/nodeChunkSize][i%nodeChunkSize] = zero
+	}
+	clear(p.chunks[keep:])
+	p.chunks = p.chunks[:keep]
+	p.dirty = p.used
 }
 
 // Validation needs only a generation. This record has no back-pointer to the
@@ -48,6 +86,18 @@ func (h *frameHandles[T]) alloc() *T {
 	return v
 }
 
+func (a *nodeArena) allocNodeExtra() *nodeExtra {
+	chunk, slot := a.nodeExtras.used/nodeChunkSize, a.nodeExtras.used%nodeChunkSize
+	if chunk == len(a.nodeExtras.chunks) {
+		a.nodeExtras.chunks = append(a.nodeExtras.chunks, new([nodeChunkSize]nodeExtra))
+	}
+	v := &a.nodeExtras.chunks[chunk][slot]
+	a.nodeExtras.used++
+	positions, ranges := v.flowPositions[:0], v.textRanges[:0]
+	*v = nodeExtra{flowPositions: positions, textRanges: ranges}
+	return v
+}
+
 func (a *nodeArena) begin() {
 	if a.owner == nil {
 		a.owner = new(arenaOwner)
@@ -63,6 +113,8 @@ func (a *nodeArena) begin() {
 	a.texts.reset()
 	a.inputs.reset()
 	a.widgets.reset()
+	a.styleExtras.begin()
+	a.nodeExtras.begin()
 }
 
 func (a *nodeArena) alloc() *Node {
@@ -77,9 +129,9 @@ func (a *nodeArena) alloc() *Node {
 	}
 	n := &a.chunks[chunk][slot]
 	a.used++
-	children, positions, ranges := n.children[:0], n.flowPositions[:0], n.textRanges[:0]
+	children := n.children[:0]
 	clear(n.children)
-	*n = Node{arena: a.owner, children: children, flowPositions: positions, textRanges: ranges, forceW: -1, forceH: -1}
+	*n = Node{arena: a.owner, children: children, forceW: -1, forceH: -1}
 	return n
 }
 
@@ -95,6 +147,8 @@ func (a *nodeArena) finish() {
 	clear(a.chunks[keep:])
 	a.chunks = a.chunks[:keep]
 	a.dirty = a.used
+	a.styleExtras.finish()
+	a.nodeExtras.finish()
 }
 
 func (a *nodeArena) pooled() bool { return a != nil && a.owner.generation > 1 }

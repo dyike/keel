@@ -118,10 +118,10 @@ func (e *engine) paintFlight(f sharedFlight, viewport image.Rectangle, areas *[]
 	if a := e.sharedOpacity(n); a < 1 {
 		defer paint.PushOpacity(e.gtx.Ops, a).Pop()
 	}
-	if n.decorate != nil {
+	if dec := n.decorateVal(); dec != nil {
 		g := e.gtx
 		g.Constraints = layout.Exact(n.size)
-		n.decorate(g, func() { e.paintContent(n) })
+		dec(g, func() { e.paintContent(n) })
 	} else {
 		e.paintContent(n)
 	}

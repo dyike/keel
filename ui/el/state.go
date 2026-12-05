@@ -102,22 +102,18 @@ type elemState struct {
 	frame        uint64 // last frame the element was painted in
 	paintMark    uint64 // dedup mark for store.painted
 
-	click           gesture.Click
-	onClick         func()
-	onContextMenu   func()
-	contextButton   pointer.Buttons
-	contextTag      struct{}
-	touchHold       touchHold // a finger held down for a context menu
-	holdFired       bool      // the hold opened a menu: its release is no click
-	onDoubleClick   func()
-	drag            gesture.Drag
-	conditionalDrag conditionalDrag
-	onDrag          func(DragEvent)
-	dragAccept      func(float32, float32) bool
-	onScroll        *scrollHandler
-	scrollTag       struct{}
-	size            image.Point // painted size in px, for drag events
-	clickable       bool        // registered a click area last frame
+	click         gesture.Click
+	onClick       func()
+	onContextMenu func()
+	contextButton pointer.Buttons
+	contextTag    struct{}
+	touchHold     touchHold // a finger held down for a context menu
+	holdFired     bool      // the hold opened a menu: its release is no click
+	onDoubleClick func()
+	onScroll      *scrollHandler
+	scrollTag     struct{}
+	size          image.Point // painted size in px, for drag events
+	clickable     bool        // registered a click area last frame
 	// FocusOnPress, and an input's padding: a press here focuses pressFocus,
 	// or this input's own editor.
 	pressTag    struct{}
@@ -132,28 +128,9 @@ type elemState struct {
 	bgInit                bool
 	fresh                 bool // created this frame: dispatch has not seen it yet
 
-	scrollbarX, scrollbarY   scrollbarState
-	scrollHover              gesture.Hover
-	scrollVisibleUntil       time.Time
-	scrollShownAt            time.Time // when hidden bars began to show
-	scrollWantedAt           time.Time // the last frame the bars were wanted
-	scrollAlpha              float32
 	scrollableX, scrollableY bool
-	scrollObservedFrame      uint64
-
-	scrollHorizontal                                                 gesture.Scroll
-	scrollX, scrollPendingX, scrollMaxX, scrollViewX, scrollContentX int
-	scrolledX                                                        bool
-	scroll                                                           gesture.Scroll
-	scrollPending                                                    int
-	scrollY                                                          int
-	scrollMax                                                        int             // maxScroll at the last frame, for StickToBottom
-	scrollBounds                                                     image.Rectangle // enclosing-root coordinates, before child clipping
-	scrollView                                                       int             // viewport and content height at the last frame, for ScrollState
-	scrollContent                                                    int
-	scrolled                                                         bool // painted before: a first frame starts at the bottom
-	version                                                          int  // ScrollToEndOn's value last frame
-	keepVersion                                                      int  // KeepBottomOn's value last frame
+	*scrollElemState
+	*dragElemState
 
 	// Text editing state is large and unused by buttons, keyed rows and scroll
 	// containers. Keep the editor pointer here for generic focus checks.
@@ -161,6 +138,56 @@ type elemState struct {
 	edInit       bool
 	inputFocused bool
 	*inputState
+}
+
+// scrollElemState holds gesture and scrollbar state for ScrollX/ScrollY
+// containers and scrollable multiline inputs, allocated only when needed.
+type scrollElemState struct {
+	scrollbarX, scrollbarY  scrollbarState
+	scrollHover             gesture.Hover
+	scrollVisibleUntil      time.Time
+	scrollShownAt           time.Time // when hidden bars began to show
+	scrollWantedAt          time.Time // the last frame the bars were wanted
+	scrollAlpha             float32
+	scrollObservedFrame     uint64
+	scrollHorizontal        gesture.Scroll
+	scrollX, scrollPendingX int
+	scrollMaxX, scrollViewX int
+	scrollContentX          int
+	scrolledX               bool
+	scroll                  gesture.Scroll
+	scrollPending           int
+	scrollY                 int
+	scrollMax               int             // maxScroll at the last frame, for StickToBottom
+	scrollBounds            image.Rectangle // enclosing-root coordinates, before child clipping
+	scrollView              int             // viewport and content height at the last frame, for ScrollState
+	scrollContent           int
+	scrolled                bool // painted before: a first frame starts at the bottom
+	version                 int  // ScrollToEndOn's value last frame
+	keepVersion             int  // KeepBottomOn's value last frame
+}
+
+func (st *elemState) ensureScroll() *scrollElemState {
+	if st.scrollElemState == nil {
+		st.scrollElemState = new(scrollElemState)
+	}
+	return st.scrollElemState
+}
+
+// dragElemState holds gesture and predicate state for draggable elements,
+// allocated only when needed.
+type dragElemState struct {
+	drag            gesture.Drag
+	conditionalDrag conditionalDrag
+	onDrag          func(DragEvent)
+	dragAccept      func(float32, float32) bool
+}
+
+func (st *elemState) ensureDrag() *dragElemState {
+	if st.dragElemState == nil {
+		st.dragElemState = new(dragElemState)
+	}
+	return st.dragElemState
 }
 
 // inputState and its editor share one allocation. Neither address changes
@@ -216,7 +243,8 @@ func (s *store) beginPaint() {
 	s.paintGen++
 	next := s.paintedNext[:0]
 	for _, st := range s.painted {
-		if st.hovered || st.click.Pressed() || st.drag.Dragging() || st.conditionalDrag.active || st.touchHold.active {
+		dragging := st.dragElemState != nil && (st.drag.Dragging() || st.conditionalDrag.active)
+		if st.hovered || st.click.Pressed() || dragging || st.touchHold.active {
 			st.paintMark = s.paintGen
 			next = append(next, st)
 		}
@@ -305,7 +333,7 @@ func (s *store) assignNodeKeys(n *Node, key stateKey) {
 		if n.dragMotion == nil {
 			st.dragMotion = nil
 		}
-		if n.content == nil || n.shimmer != nil {
+		if n.content == nil || n.shimmerVal() != nil {
 			st.content = nil
 		}
 		if n.pose == nil {

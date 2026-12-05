@@ -24,10 +24,12 @@ type scrollHandler struct {
 // Nil removes the handler; disabled/hidden ancestors suppress delivery.
 func (s *Styled[T]) OnScroll(x, y ScrollRange, fn func(ScrollEvent)) *T {
 	if fn == nil {
-		s.node().onScroll = nil
+		if ex := s.node().extra; ex != nil {
+			ex.onScroll = nil
+		}
 		return s.self
 	}
-	s.node().onScroll = &scrollHandler{x: x, y: y, fn: fn}
+	s.node().ensureExtra().onScroll = &scrollHandler{x: x, y: y, fn: fn}
 	return s.self
 }
 

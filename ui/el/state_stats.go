@@ -35,11 +35,11 @@ func labelState(n *Node) stateLabel {
 	case n.isText:
 		kind = "text"
 	}
-	name := n.name
+	name := n.nameVal()
 	if name == "" && n.isText {
 		name = n.text
 	}
-	return stateLabel{n.id, n.role, name, kind}
+	return stateLabel{n.id, n.roleVal(), name, kind}
 }
 
 func (d *stateStats) note(key stateKey) {

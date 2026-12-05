@@ -48,7 +48,7 @@ func (e *engine) label(n *Node, value string) material.LabelStyle {
 	if ts.lineHeight > 0 {
 		lb.LineHeightScale = ts.lineHeight
 	}
-	lb.MaxLines = ts.lines
+	lb.MaxLines = int(ts.lines)
 	return lb
 }
 
@@ -58,8 +58,8 @@ func textFont(ts textStyle) font.Font {
 	if ts.mono.set && ts.mono.value {
 		f.Typeface = theme.MonoFace
 	}
-	if ts.weight.set {
-		f.Weight = ts.weight.value
+	if ts.weightSet {
+		f.Weight = font.Weight(ts.weight)
 	}
 	if ts.italic.set && ts.italic.value {
 		f.Style = font.Italic
@@ -152,14 +152,14 @@ func (e *engine) paint(n *Node) {
 	// Absolute children may overflow their parent, so they are always painted.
 	pos := n.pos
 	if view := e.horizontalView; view != nil {
-		if n.style.pinX < 0 {
-			pos.X = view.Min.X + e.dp(n.style.pinOffset) - e.origin.X
-		}
-		if n.style.pinX > 0 {
-			pos.X = view.Max.X - e.dp(n.style.pinOffset) - n.size.X - e.origin.X
+		if pinX := n.style.pinXVal(); pinX < 0 {
+			pos.X = view.Min.X + e.dp(n.style.pinOffsetVal()) - e.origin.X
+		} else if pinX > 0 {
+			pos.X = view.Max.X - e.dp(n.style.pinOffsetVal()) - n.size.X - e.origin.X
 		}
 	}
-	pos = pos.Add(image.Pt(e.dp(n.style.translate[0]), e.dp(n.style.translate[1])))
+	tr := n.style.translateVal()
+	pos = pos.Add(image.Pt(e.dp(tr[0]), e.dp(tr[1])))
 	abs := image.Rectangle{Min: e.origin.Add(pos), Max: e.origin.Add(pos).Add(n.size)}
 	// A pose is sampled at paint time. Keep layout in its original coordinate
 	// space while Gio and the anchor map see the same composed transform.
@@ -207,8 +207,8 @@ func (e *engine) paint(n *Node) {
 		}
 	}
 	paintBounds := abs
-	if n.contentOverflow != nil {
-		paintBounds = paintBounds.Union(n.contentOverflow.Add(abs.Min))
+	if ov := n.contentOverflowVal(); ov != nil {
+		paintBounds = paintBounds.Union(ov.Add(abs.Min))
 	}
 	if !n.style.absolute && !n.sharedSubtree && !paintBounds.Overlaps(e.visible) {
 		if loop.Accessibility() {
@@ -247,10 +247,10 @@ func (e *engine) paint(n *Node) {
 		e.flightExitFade = 1 - (1-prior)*(1-fade)*opacity
 		defer func() { e.flightExitFade = prior }()
 	}
-	if n.decorate != nil {
+	if dec := n.decorateVal(); dec != nil {
 		g := gtx
 		g.Constraints = layout.Exact(n.size)
-		n.decorate(g, func() { e.paintContent(n) })
+		dec(g, func() { e.paintContent(n) })
 	} else {
 		e.paintContent(n)
 	}
@@ -266,8 +266,8 @@ func (e *engine) paintContent(n *Node) {
 		defer clip.Rect(e.visible.Sub(e.origin)).Push(e.gtx.Ops).Pop()
 		core.Role("el-inert").Add(e.gtx.Ops)
 	}
-	if n.palette != nil {
-		defer theme.Scope(*n.palette)()
+	if pal := n.paletteVal(); pal != nil {
+		defer theme.Scope(*pal)()
 	}
 	savedGtx := e.gtx
 	if n.effectiveDisabled || e.blockInput {
@@ -284,19 +284,20 @@ func (e *engine) paintContent(n *Node) {
 	st := e.sharedPaintStyle(n, n.style) // a copy: variants apply to this frame only
 	var callbackStyle *Style
 	var state *elemState
-	if n.id != "" || n.onPointerMove != nil || n.interactive() || n.onScroll != nil || (n.style.scrollY || n.style.scrollX) || n.input != nil {
+	if n.id != "" || n.onPointerMoveVal() != nil || n.interactive() || n.onScrollVal() != nil || (n.style.scrollY || n.style.scrollX) || n.input != nil {
 		state = e.store.get(n.key)
 	}
 	if gtx.Enabled() {
-		if n.onClick != nil || n.onDoubleClick != nil || n.hasDrag() || n.input != nil || n.widget != nil || n.style.scrollX || n.style.scrollY {
+		if n.onClick != nil || n.onDoubleClickVal() != nil || n.hasDrag() || n.input != nil || n.widget != nil || n.style.scrollX || n.style.scrollY {
 			bounds := image.Rectangle{Min: e.origin, Max: e.origin.Add(n.size)}.Intersect(e.visible)
 			for _, scope := range e.dragScopes {
 				scope.drag.blocked = append(scope.drag.blocked, dragBlock{bounds, e.poseWorld.Invert().Mul(scope.toRoot)})
 			}
 		}
 		if state != nil && n.hasDrag() && n.dragPredicate() != nil {
-			state.conditionalDrag.blocked = state.conditionalDrag.blocked[:0]
-			e.dragScopes = append(e.dragScopes, dragScope{&state.conditionalDrag, e.poseWorld.Mul(f32.AffineId().Offset(f32.Pt(float32(e.origin.X), float32(e.origin.Y))))})
+			ds := state.ensureDrag()
+			ds.conditionalDrag.blocked = ds.conditionalDrag.blocked[:0]
+			e.dragScopes = append(e.dragScopes, dragScope{&ds.conditionalDrag, e.poseWorld.Mul(f32.AffineId().Offset(f32.Pt(float32(e.origin.X), float32(e.origin.Y))))})
 			defer func() { e.dragScopes = e.dragScopes[:len(e.dragScopes)-1] }()
 		}
 	}
@@ -317,8 +318,8 @@ func (e *engine) paintContent(n *Node) {
 	}
 	if n.isFocusable() && n.input == nil && gtx.Focused(state) && !state.pointerFocus {
 		st.borderWidth, st.borderColor = 2, theme.Primary
-		if n.focus != nil {
-			st, callbackStyle = applyVisualStyle(n.focus, st, callbackStyle)
+		if fn := n.focusStyleVal(); fn != nil {
+			st, callbackStyle = applyVisualStyle(fn, st, callbackStyle)
 		}
 	}
 	if n.input != nil && (state.editor != nil && gtx.Focused(state.editor)) && state.inputRing {
@@ -327,8 +328,8 @@ func (e *engine) paintContent(n *Node) {
 		} else if st.bg.set && st.bg.value.A != 0 {
 			st.Bg(theme.SubtleHover)
 		}
-		if n.focus != nil {
-			st, callbackStyle = applyVisualStyle(n.focus, st, callbackStyle)
+		if fn := n.focusStyleVal(); fn != nil {
+			st, callbackStyle = applyVisualStyle(fn, st, callbackStyle)
 		}
 	}
 	if n.effectiveDisabled {
@@ -339,8 +340,8 @@ func (e *engine) paintContent(n *Node) {
 		} else {
 			st.text.color = e.paintTextColor
 		}
-		if n.disabledStyle != nil {
-			st, callbackStyle = applyVisualStyle(n.disabledStyle, st, callbackStyle)
+		if fn := n.disabledStyleVal(); fn != nil {
+			st, callbackStyle = applyVisualStyle(fn, st, callbackStyle)
 		}
 	}
 	if theme.Frameless {
@@ -354,8 +355,8 @@ func (e *engine) paintContent(n *Node) {
 				bg.B = uint8((4*uint16(bg.B) + uint16(theme.Muted.B)) / 5)
 			}
 			st.Bg(bg)
-			if n.focus != nil {
-				st, callbackStyle = applyVisualStyle(n.focus, st, callbackStyle)
+			if fn := n.focusStyleVal(); fn != nil {
+				st, callbackStyle = applyVisualStyle(fn, st, callbackStyle)
 			}
 			st.borderWidth = 0
 		}
@@ -380,21 +381,21 @@ func (e *engine) paintContent(n *Node) {
 	// element's own clip.
 	if shadow, color, layers, ok := e.sharedShadow(n); ok {
 		e.paintShadow(shadow, color, layers, rect, radius)
-	} else if st.glass.Style != GlassNone && st.shadow == nil && e.nativeGlassWindow() == nil {
+	} else if st.glassStyle() != GlassNone && st.shadowVal() == nil && e.nativeGlassWindow() == nil {
 		e.paintGlassShadow(st, rect, radius)
 	}
 	// Elements that take input or report semantics get their own clip area;
 	// others do not, so their children can overflow them.
 	sem := hasSemantics(n)
 	if state != nil {
-		state.onPointerMove = n.onPointerMove
+		state.onPointerMove = n.onPointerMoveVal()
 	}
-	if state != nil && (n.id != "" || n.onPointerMove != nil) && !n.effectiveDisabled && !e.blockInput {
+	if state != nil && (n.id != "" || n.onPointerMoveVal() != nil) && !n.effectiveDisabled && !e.blockInput {
 		// Register above children so interactive descendants cannot hide hover.
 		defer func() {
 			hoverArea := clip.Rect(rect).Push(gtx.Ops)
 			kinds := pointer.Enter | pointer.Leave
-			if n.onPointerMove != nil {
+			if n.onPointerMoveVal() != nil {
 				kinds |= pointer.Move
 			}
 			gtx.Event(pointer.Filter{Target: &state.hoverTag, Kinds: kinds})
@@ -429,15 +430,16 @@ func (e *engine) paintContent(n *Node) {
 				// the element is clickable, and visible to agents, at once.
 				state.click.Update(gtx.Source)
 				if n.hasDrag() {
+					ds := state.ensureDrag()
 					if n.dragPredicate() != nil {
-						state.conditionalDrag.update(gtx.Metric, gtx.Source, n.dragPredicate())
+						ds.conditionalDrag.update(gtx.Metric, gtx.Source, n.dragPredicate())
 					} else {
-						state.drag.Update(gtx.Metric, gtx.Source, gesture.Both)
+						ds.drag.Update(gtx.Metric, gtx.Source, gesture.Both)
 					}
 				}
 				state.fresh = false
 			}
-			if n.onContextMenu != nil {
+			if n.onContextMenuVal() != nil {
 				// Observe above interactive descendants, passing events through.
 				defer func() {
 					area := clip.Rect(rect).Push(gtx.Ops)
@@ -450,25 +452,31 @@ func (e *engine) paintContent(n *Node) {
 			}
 			state.click.Add(gtx.Ops)
 			if n.hasDrag() {
+				ds := state.ensureDrag()
 				if n.dragPredicate() != nil {
-					state.conditionalDrag.add(gtx.Ops)
+					ds.conditionalDrag.add(gtx.Ops)
 				} else {
-					state.drag.Add(gtx.Ops)
+					ds.drag.Add(gtx.Ops)
 				}
 			}
 			if gtx.Enabled() {
-				state.onClick, state.onDoubleClick, state.clickable = n.onClick, n.onDoubleClick, true
-				state.onDrag, state.size = n.onDrag, n.size
+				state.onClick, state.onDoubleClick, state.clickable = n.onClick, n.onDoubleClickVal(), true
+				if onDrag := n.onDragVal(); onDrag != nil {
+					state.ensureDrag().onDrag = onDrag
+				} else if state.dragElemState != nil {
+					state.onDrag = nil
+				}
+				state.size = n.size
 			}
-			if st.cursor != pointer.CursorDefault {
-				st.cursor.Add(gtx.Ops)
+			if cur := st.cursorVal(); cur != pointer.CursorDefault {
+				cur.Add(gtx.Ops)
 			}
 		}
 	}
 
-	if state != nil && n.onScroll != nil && !n.effectiveDisabled && !e.blockInput {
+	if state != nil && n.onScrollVal() != nil && !n.effectiveDisabled && !e.blockInput {
 		area := clip.Rect(rect).Push(gtx.Ops)
-		gtx.Event(n.onScroll.filter(&state.scrollTag, gtx.Metric))
+		gtx.Event(n.onScrollVal().filter(&state.scrollTag, gtx.Metric))
 		event.Op(gtx.Ops, &state.scrollTag)
 		defer area.Pop()
 	}
@@ -476,7 +484,7 @@ func (e *engine) paintContent(n *Node) {
 	// A press on the box that no child takes focuses its text: an input's own
 	// padding, or a field frame's blank space (FocusOnPress). Registered
 	// before the children, so the editor and any buttons stay on top.
-	if state != nil && (n.focusOnPress != "" || n.input != nil) && !n.effectiveDisabled && !e.blockInput {
+	if state != nil && (n.focusOnPressVal() != "" || n.input != nil) && !n.effectiveDisabled && !e.blockInput {
 		area := clip.Rect(rect).Push(gtx.Ops)
 		event.Op(gtx.Ops, &state.pressTag)
 		pointer.CursorText.Add(gtx.Ops)
@@ -484,7 +492,7 @@ func (e *engine) paintContent(n *Node) {
 		if gtx.Enabled() {
 			// Ask now as well: Gio drops an area nobody asked events for.
 			gtx.Event(pointer.Filter{Target: &state.pressTag, Kinds: pointer.Press})
-			state.pressFocus, state.pressEditor, state.pressable = n.focusOnPress, n.input != nil, true
+			state.pressFocus, state.pressEditor, state.pressable = n.focusOnPressVal(), n.input != nil, true
 		}
 	}
 	e.paintBox(st, rect, radius, n.interactive())
@@ -541,52 +549,57 @@ func applyVisualStyle(fn func(*Style), st Style, prior *Style) (Style, *Style) {
 		prior = new(Style)
 	}
 	*prior = st
+	if st.extra != nil {
+		ex := *st.extra
+		prior.extra = &ex
+	}
 	fn(prior)
 	return *prior, prior
 }
 
 // hasSemantics reports whether n needs its own semantic clip node.
 func hasSemantics(n *Node) bool {
-	if n.isText && n.role == "" && n.name == "" && n.value == "" && !n.selected.set {
+	if n.isText && n.roleVal() == "" && n.nameVal() == "" && n.valueVal() == "" && !n.selectedVal().set {
 		// Plain text: the Gio label reports itself, in an area padded to
 		// cover glyphs that reach past the line box. A clip of our own would
 		// cut those (the tails of g and y in tight fonts such as YaHei).
 		return false
 	}
-	return n.role != "" || n.onClick != nil || n.onDoubleClick != nil || n.name != "" || n.isText && n.text != "" || n.input != nil || n.selected.set
+	return n.roleVal() != "" || n.onClick != nil || n.onDoubleClickVal() != nil || n.nameVal() != "" || n.isText && n.text != "" || n.input != nil || n.selectedVal().set
 }
 
 // addSemantics writes n directly into the current semantic clip. Keeping the
 // concrete op types avoids a temporary interface slice and its boxing.
 func (e *engine) addSemantics(n *Node) {
 	gtx := e.gtx
-	role := n.role
-	if role == "" && (n.onClick != nil || n.onDoubleClick != nil) {
+	role := n.roleVal()
+	val := n.valueVal()
+	if role == "" && (n.onClick != nil || n.onDoubleClickVal() != nil) {
 		role = "button"
 	}
 	switch role {
 	case "":
 	case "button":
 		semantic.Button.Add(gtx.Ops)
-		if n.value != "" {
-			core.Role("button", n.value).Add(gtx.Ops)
+		if val != "" {
+			core.Role("button", val).Add(gtx.Ops)
 		}
 	case "link", "tab", "columnheader", "select":
 		semantic.Button.Add(gtx.Ops)
-		core.Role(role, n.value).Add(gtx.Ops)
+		core.Role(role, val).Add(gtx.Ops)
 	case "checkbox":
 		semantic.CheckBox.Add(gtx.Ops)
-		if n.value != "" {
-			core.Role("checkbox", n.value).Add(gtx.Ops) // e.g. mixed
+		if val != "" {
+			core.Role("checkbox", val).Add(gtx.Ops) // e.g. mixed
 		}
 	case "radio":
 		semantic.RadioButton.Add(gtx.Ops)
 	case "switch":
 		semantic.Switch.Add(gtx.Ops)
 	default:
-		core.Role(role, n.value).Add(gtx.Ops)
+		core.Role(role, val).Add(gtx.Ops)
 	}
-	name := n.name
+	name := n.nameVal()
 	if n.isText && name == "" {
 		name = n.text
 	}
@@ -599,8 +612,8 @@ func (e *engine) addSemantics(n *Node) {
 	if name != "" {
 		semantic.LabelOp(name).Add(gtx.Ops)
 	}
-	if n.selected.set {
-		semantic.SelectedOp(n.selected.value).Add(gtx.Ops)
+	if sel := n.selectedVal(); sel.set {
+		semantic.SelectedOp(sel.value).Add(gtx.Ops)
 	}
 	semantic.EnabledOp(!n.effectiveDisabled).Add(gtx.Ops)
 }
@@ -632,13 +645,14 @@ func (e *engine) paintSemantics(n *Node, pos image.Point) {
 		}
 	}
 	if scroll {
-		if st := e.store.of(n); st != nil {
+		if st := e.store.of(n); st != nil && st.scrollElemState != nil {
 			defer op.Offset(image.Pt(-st.scrollX, -st.scrollY)).Push(gtx.Ops).Pop()
 		}
 	}
 	for _, c := range n.children {
 		child := c.node()
-		e.paintSemantics(child, child.pos.Add(image.Pt(e.dp(child.style.translate[0]), e.dp(child.style.translate[1]))))
+		tr := child.style.translateVal()
+		e.paintSemantics(child, child.pos.Add(image.Pt(e.dp(tr[0]), e.dp(tr[1]))))
 	}
 }
 
@@ -653,8 +667,8 @@ func (e *engine) cornersOf(st Style, size image.Point) corners {
 	var c corners
 	for i := range c {
 		r := st.radius
-		if st.corners.set {
-			r = st.corners.value[i]
+		if st.extra != nil && st.extra.corners.set {
+			r = st.extra.corners.value[i]
 		}
 		c[i] = min(e.dp(r), limit)
 	}
@@ -676,13 +690,13 @@ func (c corners) inset(d int) corners {
 func (c corners) max() int { return max(c[0], c[1], c[2], c[3]) }
 
 func paintsOpaqueBox(st Style) bool {
-	if st.glass.Style != GlassNone {
+	if st.glassStyle() != GlassNone {
 		return false
 	}
-	if g := st.sharedGradient; g != nil {
+	if g := st.sharedGradientVal(); g != nil {
 		return g.from.A == 255 && g.to.A == 255
 	}
-	if g := st.gradient; g != nil {
+	if g := st.gradientVal(); g != nil {
 		return g.From.A == 255 && g.To.A == 255
 	}
 	return st.bg.set && st.bg.value.A == 255
@@ -690,9 +704,9 @@ func paintsOpaqueBox(st Style) bool {
 
 func (e *engine) paintBox(st Style, rect image.Rectangle, radius corners, interactive bool) {
 	ops := e.gtx.Ops
-	if st.glass.Style != GlassNone {
+	if st.glassStyle() != GlassNone {
 		e.paintGlass(st, rect, radius, interactive)
-	} else if g := st.sharedGradient; g != nil {
+	} else if g := st.sharedGradientVal(); g != nil {
 		gradientClip := radius.rrect(rect).Push(ops)
 		point := func(p f32.Point) f32.Point {
 			return f32.Pt(float32(rect.Min.X)+p.X*float32(rect.Dx()), float32(rect.Min.Y)+p.Y*float32(rect.Dy()))
@@ -700,7 +714,7 @@ func (e *engine) paintBox(st Style, rect image.Rectangle, radius corners, intera
 		paint.LinearGradientOp{Stop1: point(g.start), Stop2: point(g.end), Color1: g.from, Color2: g.to}.Add(ops)
 		paint.PaintOp{}.Add(ops)
 		gradientClip.Pop()
-	} else if g := st.gradient; g != nil {
+	} else if g := st.gradientVal(); g != nil {
 		paintGradient(ops, *g, rect, radius)
 	} else if st.bg.set {
 		paint.FillShape(ops, st.bg.value, radius.rrect(rect).Op(ops))
@@ -741,16 +755,16 @@ func (e *engine) paintShadow(sh theme.Elevation, color color.NRGBA, layers int, 
 }
 
 func (e *engine) paintText(n *Node, inner image.Rectangle) {
-	if n.content != nil && n.shimmer == nil && e.paintTextContent(n, inner) {
+	if n.content != nil && n.shimmerVal() == nil && e.paintTextContent(n, inner) {
 		return
 	}
 	gtx := e.gtx
 	defer op.Offset(inner.Min.Add(image.Pt(0, e.textShift(n, scriptOf(n.text))))).Push(gtx.Ops).Pop()
 	g := gtx
 	g.Constraints = layout.Constraints{Max: inner.Size()}
-	if n.shimmer != nil {
+	if n.shimmerVal() != nil {
 		e.paintShimmerText(n, g, inner.Size())
-	} else if len(n.textRanges) > 0 {
+	} else if len(n.textRangesVal()) > 0 {
 		e.paintRangeText(n, g, inner.Size())
 	} else {
 		lb := e.label(n, n.text)
@@ -780,7 +794,7 @@ func (e *engine) paintInput(n *Node, st *elemState, inner image.Rectangle) {
 	// A multiline box keeps those keys for editing; it gives OnKey only the
 	// keys it captures, e.g. a plain Enter to send while Shift+Enter breaks
 	// the line. An input method composing text consumes Enter first.
-	if n.onKey != nil && (!spec.multiline || len(spec.captureKeys) > 0) && gtx.Enabled() {
+	if onKey := n.onKeyVal(); onKey != nil && (!spec.multiline || len(spec.captureKeys) > 0) && gtx.Enabled() {
 		var filters []event.Filter
 		if !spec.multiline {
 			filters = append(filters,
@@ -806,7 +820,7 @@ func (e *engine) paintInput(n *Node, st *elemState, inner image.Rectangle) {
 			if ke.State == key.Release {
 				state = KeyRelease
 			}
-			fn, e := n.onKey, KeyEvent{Name: string(ke.Name), Modifiers: ke.Modifiers, State: state}
+			fn, e := n.onKeyVal(), KeyEvent{Name: string(ke.Name), Modifiers: ke.Modifiers, State: state}
 			core.Call(gtx, func() { fn(e) })
 		}
 	}
@@ -981,8 +995,11 @@ func (e *engine) paintInput(n *Node, st *elemState, inner image.Rectangle) {
 // content, so the last child can scroll clear of the bottom padding.
 func (e *engine) paintScroll(n *Node, st *elemState, inner image.Rectangle) {
 	gtx := e.gtx
+	st.ensureScroll()
 	if !gtx.Enabled() {
 		copy := *st
+		scCopy := *st.scrollElemState
+		copy.scrollElemState = &scCopy
 		st = &copy
 	}
 	previousX, previousY := st.scrollX, st.scrollY
@@ -1010,15 +1027,16 @@ func (e *engine) paintScroll(n *Node, st *elemState, inner image.Rectangle) {
 	maxScroll := max(total-viewport.Dy(), 0)
 	if n.style.scrollY {
 		// Stick: if the view was at the end last frame, it stays at the end.
+		endVer, keepVer := n.style.endVersionVal(), n.style.keepVersionVal()
 		atEnd := !st.scrolled || st.scrollY >= st.scrollMax-e.dp(2)
-		if n.style.stickBottom && atEnd || st.scrolled && n.style.endVersion != st.version {
+		if n.style.stickBottom && atEnd || st.scrolled && endVer != st.version {
 			st.scrollY = maxScroll
 		}
-		st.version = n.style.endVersion
-		if st.scrolled && n.style.keepVersion != st.keepVersion {
+		st.version = endVer
+		if st.scrolled && keepVer != st.keepVersion {
 			st.scrollY = max(maxScroll-(st.scrollMax-st.scrollY), 0) // same distance from the bottom as last frame
 		}
-		st.keepVersion = n.style.keepVersion
+		st.keepVersion = keepVer
 		dist := st.scroll.Update(gtx.Metric, gtx.Source, gtx.Now, gesture.Vertical,
 			pointer.ScrollRange{}, pointer.ScrollRange{Min: -st.scrollY, Max: maxScroll - st.scrollY})
 		pending := st.scrollPending
@@ -1036,14 +1054,15 @@ func (e *engine) paintScroll(n *Node, st *elemState, inner image.Rectangle) {
 	barWidth := e.dp(10)
 	xTrack, yTrack := scrollbarTracks(viewport, e.cornersOf(n.style, n.size).inset(bw), barWidth,
 		n.style.scrollX && maxX > 0 && n.style.scrollY && maxScroll > 0)
-	if n.style.scrollX && n.style.controlledScroll == nil {
+	controlled := n.style.controlledScrollVal()
+	if n.style.scrollX && controlled == nil {
 		st.scrollX = st.scrollbarX.update(gtx, xTrack, true, st.scrollX, viewport.Dx(), totalX, e.dp(24), st)
 	}
-	if n.style.scrollY && n.style.controlledScroll == nil {
+	if n.style.scrollY && controlled == nil {
 		st.scrollY = st.scrollbarY.update(gtx, yTrack, false, st.scrollY, viewport.Dy(), total, e.dp(24), st)
 	}
 
-	if offset := n.style.controlledScroll; offset != nil {
+	if offset := controlled; offset != nil {
 		if n.style.scrollX {
 			st.scrollX = min(max(e.dp(offset[0]), 0), maxX)
 		}
@@ -1065,15 +1084,15 @@ func (e *engine) paintScroll(n *Node, st *elemState, inner image.Rectangle) {
 	if st.scrollX != previousX || st.scrollY != previousY || st.scrollbarX.active || st.scrollbarY.active {
 		st.scrollVisibleUntil = gtx.Now.Add(ScrollbarLinger)
 	}
-	mode, showBars, alpha := st.scrollbarVisibility(gtx, n, viewportHovered, n.style.controlledScroll == nil)
+	mode, showBars, alpha := st.scrollbarVisibility(gtx, n, viewportHovered, controlled == nil)
 
 	// The viewport is its own area with the scroll handler, so it is a node
 	// in the semantic tree and agents only see what shows through it.
 	stk := clip.Rect(viewport).Push(gtx.Ops)
-	if n.style.scrollY && n.style.controlledScroll == nil {
+	if n.style.scrollY && controlled == nil {
 		st.scroll.Add(gtx.Ops)
 	}
-	if n.style.scrollX && n.style.controlledScroll == nil {
+	if n.style.scrollX && controlled == nil {
 		st.scrollHorizontal.Add(gtx.Ops)
 	}
 	off := op.Offset(image.Pt(-st.scrollX, -st.scrollY)).Push(gtx.Ops)
@@ -1097,15 +1116,15 @@ func (e *engine) paintScroll(n *Node, st *elemState, inner image.Rectangle) {
 	e.visible, e.origin = savedVis, savedOrigin
 	off.Pop()
 
-	if mode == ScrollbarHover && n.style.controlledScroll == nil {
+	if mode == ScrollbarHover && controlled == nil {
 		pass := pointer.PassOp{}.Push(gtx.Ops)
 		st.scrollHover.Add(gtx.Ops)
 		pass.Pop()
 	}
-	if (alpha > 0 || showBars) && n.style.scrollY && n.style.controlledScroll == nil {
+	if (alpha > 0 || showBars) && n.style.scrollY && controlled == nil {
 		st.scrollbarY.paint(gtx, yTrack, false, st.scrollY, viewport.Dy(), total, e.dp(24), alpha, showBars)
 	}
-	if (alpha > 0 || showBars) && n.style.scrollX && n.style.controlledScroll == nil {
+	if (alpha > 0 || showBars) && n.style.scrollX && controlled == nil {
 		st.scrollbarX.paint(gtx, xTrack, true, st.scrollX, viewport.Dx(), totalX, e.dp(24), alpha, showBars)
 	}
 	stk.Pop()
@@ -1144,12 +1163,11 @@ func (e *engine) paintChildren(n *Node) {
 		if child.style.hidden {
 			continue
 		}
-		if child.style.pinX < 0 {
-			left = max(left, view.Min.X+e.dp(child.style.pinOffset)+child.size.X)
+		if pinX := child.style.pinXVal(); pinX < 0 {
+			left = max(left, view.Min.X+e.dp(child.style.pinOffsetVal())+child.size.X)
 			pinned = true
-		}
-		if child.style.pinX > 0 {
-			right = min(right, view.Max.X-e.dp(child.style.pinOffset)-child.size.X)
+		} else if pinX > 0 {
+			right = min(right, view.Max.X-e.dp(child.style.pinOffsetVal())-child.size.X)
 			pinned = true
 		}
 	}
@@ -1172,16 +1190,15 @@ func (e *engine) paintChildren(n *Node) {
 		e.visible = visible
 	}
 	for _, c := range n.children {
-		if c.node().style.pinX == 0 {
+		if c.node().style.pinXVal() == 0 {
 			draw(c.node(), left, right)
 		}
 	}
 	for _, c := range n.children {
 		child := c.node()
-		if child.style.pinX < 0 {
+		if pinX := child.style.pinXVal(); pinX < 0 {
 			draw(child, view.Min.X, min(left, view.Max.X))
-		}
-		if child.style.pinX > 0 {
+		} else if pinX > 0 {
 			draw(child, max(left, right), view.Max.X)
 		}
 	}

@@ -30,7 +30,7 @@ func (s *store) assignSharedKeys(n *Node, key stateKey, scope *sharedLayoutSpec,
 			panic("el: MatchText requires SharedLayout")
 		}
 		scope, path = n.sharedLayout, 0
-	} else if scope != nil && n.isText && n.shimmer == nil {
+	} else if scope != nil && n.isText && n.shimmerVal() == nil {
 		n.sharedLayout = &sharedLayoutSpec{identity: sharedTextIdentity{scope.identity, path}, animation: scope.animation}
 		n.sharedAuto = true
 		if n.content == nil {

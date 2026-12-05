@@ -25,7 +25,7 @@ func reloadIdentity(n *Node) string {
 	if n.input != nil {
 		placeholder = n.input.placeholder
 	}
-	return strings.Join([]string{n.role, n.name, placeholder}, "\x1f")
+	return strings.Join([]string{n.roleVal(), n.nameVal(), placeholder}, "\x1f")
 }
 
 // SaveReloadState implements core.ReloadState: scroll offsets and the text
@@ -40,7 +40,7 @@ func (r *RootWidget) SaveReloadState() []byte {
 		}
 		e := reloadEntry{Path: path}
 		keep := false
-		if st := r.store.states[n.key]; st != nil && (st.scrollX != 0 || st.scrollY != 0) {
+		if st := r.store.states[n.key]; st != nil && st.scrollElemState != nil && (st.scrollX != 0 || st.scrollY != 0) {
 			e.X, e.Y, keep = st.scrollX, st.scrollY, true
 		}
 		if in := n.input; in != nil && !in.password {
@@ -98,6 +98,7 @@ func (r *RootWidget) applyReload(n *Node, path string) {
 	if e, ok := r.reload[path]; ok && e.Who == reloadIdentity(n) {
 		if e.X != 0 || e.Y != 0 {
 			st := r.store.get(n.key)
+			st.ensureScroll()
 			st.scrollX, st.scrollY = e.X, e.Y
 		}
 		if in := n.input; in != nil && e.Text != nil && !in.password {

@@ -67,7 +67,12 @@ func (r *RootWidget) renderTree(cx *Context) *Node {
 		copy := newNode()
 		children, owner := copy.children[:0], copy.arena
 		*copy = *tree
-		copy.arena, copy.cached, copy.memo, copy.reused = owner, false, nil, false
+		copy.arena, copy.cached, copy.reused = owner, false, false
+		if copy.extra != nil {
+			ex := *copy.extra
+			ex.memo = nil
+			copy.extra = &ex
+		}
 		copy.children = append(children, tree.children...)
 		tree = copy
 	}

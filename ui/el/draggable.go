@@ -267,6 +267,7 @@ func (e *engine) dragScale() float32 {
 }
 
 func (st *elemState) prepareDrag(options DragOptions) {
+	st.ensureDrag()
 	if st.dragMotion == nil || st.dragMotion.options.Reset != options.Reset {
 		st.dragMotion = &dragMotionState{options: options}
 		d := st.dragMotion
@@ -288,7 +289,7 @@ func (n *Node) dragPredicate() func(float32, float32) bool {
 	if n.dragMotion != nil {
 		return acceptDrag
 	}
-	return n.dragAccept
+	return n.dragAcceptVal()
 }
 
 func (d *dragMotionState) move(point, current DragPoint, at time.Time) bool {

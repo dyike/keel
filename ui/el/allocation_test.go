@@ -22,7 +22,7 @@ func TestInlineStyleCopiesAreIndependent(t *testing.T) {
 		t.Fatal("transparent overrides became absent")
 	}
 	parent := Text("parent").Bold().Mono().Italic().TextAlign(End).TextColor(theme.Text).node().style.text
-	child := textStyle{weight: some(font.Normal), mono: some(false), italic: some(false), align: some(Start), color: some(color.NRGBA{})}
+	child := textStyle{weight: int16(font.Normal), weightSet: true, mono: some(false), italic: some(false), align: some(Start), color: some(color.NRGBA{})}
 	got := child.inherit(parent)
 	if got != child {
 		t.Fatal("explicit zero-valued overrides inherited parent values")

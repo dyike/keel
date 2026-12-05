@@ -49,10 +49,11 @@ func (e *engine) prepareTextAtlas(tree *Node) {
 }
 
 func (e *engine) prepareAtlasNode(n *Node, origin image.Point, visible image.Rectangle) {
-	if n.style.hidden || n.content != nil || n.decorate != nil || n.hasVisualMotion() || n.style.scrollX || n.style.scrollY {
+	if n.style.hidden || n.content != nil || n.decorateVal() != nil || n.hasVisualMotion() || n.style.scrollX || n.style.scrollY {
 		return
 	}
-	pos := origin.Add(n.pos).Add(image.Pt(e.dp(n.style.translate[0]), e.dp(n.style.translate[1])))
+	tr := n.style.translateVal()
+	pos := origin.Add(n.pos).Add(image.Pt(e.dp(tr[0]), e.dp(tr[1])))
 	abs := image.Rectangle{Min: pos, Max: pos.Add(n.size)}
 	if !n.style.absolute && !abs.Overlaps(visible) {
 		return
@@ -61,7 +62,7 @@ func (e *engine) prepareAtlasNode(n *Node, origin image.Point, visible image.Rec
 		visible = visible.Intersect(abs)
 	}
 	if n.isText {
-		if n.shimmer != nil || len(n.textRanges) != 0 || len(e.atlasLabels) >= 2048 || len(e.atlasGlyphs)+64 > maxAtlasLabelGlyphs {
+		if n.shimmerVal() != nil || len(n.textRangesVal()) != 0 || len(e.atlasLabels) >= 2048 || len(e.atlasGlyphs)+64 > maxAtlasLabelGlyphs {
 			return
 		}
 		pl, pt, pr, pb := e.edges(n.style.pad)

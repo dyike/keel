@@ -323,8 +323,8 @@ func nodeOf(el Element) *Node {
 }
 
 func clearLayoutMemo(n *Node) {
-	if n != nil && n.memo != nil {
-		n.memo.ok = false
+	if n != nil && n.memoVal() != nil {
+		n.extra.memo.ok = false
 	}
 }
 

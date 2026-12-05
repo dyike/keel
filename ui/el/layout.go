@@ -66,15 +66,16 @@ func (e *engine) layout(n *Node, availW, availH int, parent textStyle) {
 	n.reused = false
 	if n.cached {
 		in := [4]int{availW, availH, n.forceW, n.forceH}
-		if m := n.memo; m != nil && m.ok && m.metric == e.m && m.in == in && m.parent == parent {
+		if m := n.memoVal(); m != nil && m.ok && m.metric == e.m && m.in == in && m.parent == parent {
 			n.size, n.reused = m.size, true
 			return
 		}
 		defer func() {
-			if n.memo == nil {
-				n.memo = new(layoutMemo)
+			ex := n.ensureExtra()
+			if ex.memo == nil {
+				ex.memo = new(layoutMemo)
 			}
-			*n.memo = layoutMemo{metric: e.m, ok: true, in: in, parent: parent, size: n.size}
+			*ex.memo = layoutMemo{metric: e.m, ok: true, in: in, parent: parent, size: n.size}
 		}()
 	}
 	s := &n.style
@@ -90,8 +91,8 @@ func (e *engine) layout(n *Node, availW, availH int, parent textStyle) {
 	bw := e.dp(s.borderWidth)
 	boxX, boxY := pl+pr+2*bw, pt+pb+2*bw
 	w, h = e.clampW(n, w, availW), e.clampH(n, h, availH)
-	if w >= 0 && h < 0 && s.aspectRatio > 0 {
-		h = e.clampH(n, int(min(float64(inf), math.Round(float64(w)/float64(s.aspectRatio)))), availH)
+	if ar := s.aspectRatioVal(); w >= 0 && h < 0 && ar > 0 {
+		h = e.clampH(n, int(min(float64(inf), math.Round(float64(w)/float64(ar)))), availH)
 	}
 
 	innerW, innerH := -1, -1
@@ -449,8 +450,8 @@ func (e *engine) flex(n *Node, innerW, innerH, limW, limH int) image.Point {
 func (e *engine) place(n *Node) {
 	if len(e.contentStates) > 0 {
 		defer e.placeContentOverflow(n)
-	} else {
-		n.contentOverflow = nil
+	} else if n.extra != nil {
+		n.extra.contentOverflow = nil
 	}
 	if n.reused {
 		return // children keep the positions of the frame that laid them out
@@ -506,8 +507,8 @@ func (e *engine) place(n *Node) {
 		anchor, _ = e.firstLineExtents(kids)
 	}
 	for i, c := range kids {
-		if s.wrap || s.grid > 0 {
-			c.pos = origin.Add(n.flowPositions[i])
+		if s.wrap || s.gridCount() > 0 {
+			c.pos = origin.Add(n.extra.flowPositions[i])
 			continue
 		}
 		ms, me, cs, ce := e.margins(c, row)
@@ -544,25 +545,28 @@ func (e *engine) place(n *Node) {
 		}
 		c.forceW, c.forceH = -1, -1
 		// Pinned to opposite edges with no size of its own: stretch between them.
-		if c.style.left.set && c.style.right.set && c.style.w.kind == autoLen {
-			c.forceW = max(padBox.X-e.dp(c.style.left.value)-e.dp(c.style.right.value), 0)
+		pe := c.style.extra
+		if pe != nil && pe.left.set && pe.right.set && c.style.w.kind == autoLen {
+			c.forceW = max(padBox.X-e.dp(pe.left.value)-e.dp(pe.right.value), 0)
 		}
-		if c.style.top.set && c.style.bottom.set && c.style.h.kind == autoLen {
-			c.forceH = max(padBox.Y-e.dp(c.style.top.value)-e.dp(c.style.bottom.value), 0)
+		if pe != nil && pe.top.set && pe.bottom.set && c.style.h.kind == autoLen {
+			c.forceH = max(padBox.Y-e.dp(pe.top.value)-e.dp(pe.bottom.value), 0)
 		}
 		e.layout(c, padBox.X, padBox.Y, n.textStyle)
 		x, y := bw, bw
-		switch {
-		case c.style.left.set:
-			x += e.dp(c.style.left.value)
-		case c.style.right.set:
-			x = n.size.X - bw - e.dp(c.style.right.value) - c.size.X
-		}
-		switch {
-		case c.style.top.set:
-			y += e.dp(c.style.top.value)
-		case c.style.bottom.set:
-			y = n.size.Y - bw - e.dp(c.style.bottom.value) - c.size.Y
+		if pe != nil {
+			switch {
+			case pe.left.set:
+				x += e.dp(pe.left.value)
+			case pe.right.set:
+				x = n.size.X - bw - e.dp(pe.right.value) - c.size.X
+			}
+			switch {
+			case pe.top.set:
+				y += e.dp(pe.top.value)
+			case pe.bottom.set:
+				y = n.size.Y - bw - e.dp(pe.bottom.value) - c.size.Y
+			}
 		}
 		c.pos = image.Pt(x, y)
 	}
@@ -572,12 +576,12 @@ func (e *engine) place(n *Node) {
 		}
 	}
 	n.monotonicY = false
-	if !s.row && !s.wrap && s.grid == 0 && len(n.children) >= 32 {
+	if !s.row && !s.wrap && s.gridCount() == 0 && len(n.children) >= 32 {
 		mono := true
 		prevY, prevBottom := -inf, -inf
 		for _, ch := range n.children {
 			c := ch.node()
-			if c.style.hidden || c.style.absolute || c.sharedSubtree || c.hasVisualMotion() || c.layoutMotion != nil || c.style.shadow != nil || c.contentOverflow != nil {
+			if c.style.hidden || c.style.absolute || c.sharedSubtree || c.hasVisualMotion() || c.layoutMotion != nil || c.style.shadowVal() != nil || c.contentOverflowVal() != nil {
 				mono = false
 				break
 			}

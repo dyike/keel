@@ -17,7 +17,7 @@ import (
 // Presses on interactive descendants are left to those descendants.
 // The predicate must not mutate UI state. Use with OnDrag.
 func (s *Styled[T]) DragAccept(fn func(dx, dy float32) bool) *T {
-	s.node().dragAccept = fn
+	s.node().ensureExtra().dragAccept = fn
 	return s.self
 }
 

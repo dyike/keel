@@ -24,7 +24,8 @@ type TextRange struct {
 // Shimmer, when present, takes precedence over ranges.
 func (t *TextEl) Ranges(ranges ...TextRange) *TextEl {
 	n := t.node()
-	n.textRanges = append(n.textRanges[:0], ranges...)
+	ex := n.ensureExtra()
+	ex.textRanges = append(ex.textRanges[:0], ranges...)
 	return t
 }
 
@@ -64,7 +65,7 @@ func (e *engine) paintRangeText(n *Node, g layout.Context, size image.Point) {
 		next := runePos + int(run[len(run)-1].Runes)
 		c := lb.Color
 		if run[0].Flags&text.FlagTruncator == 0 {
-			for _, r := range n.textRanges {
+			for _, r := range n.textRangesVal() {
 				if r.Start < r.End && r.Start < next && r.End > runePos {
 					c = r.Color
 				}

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/dyike/keel/ui/core"
 	"github.com/dyike/keel/ui/internal/uitest"
@@ -186,6 +187,10 @@ func TestDashboard33k_MemoryBaseline(t *testing.T) {
 	runtime.GC()
 	var ms runtime.MemStats
 	runtime.ReadMemStats(&ms)
+	t.Logf("sizeof: Node=%d Style=%d textStyle=%d GlassSurface=%d elemState=%d DivEl=%d TextEl=%d",
+		unsafe.Sizeof(Node{}), unsafe.Sizeof(Style{}), unsafe.Sizeof(textStyle{}),
+		unsafe.Sizeof(GlassSurface{}), unsafe.Sizeof(elemState{}),
+		unsafe.Sizeof(DivEl{}), unsafe.Sizeof(TextEl{}))
 	t.Logf("nodes=%d states=%d painted=%d monoY=%v heap_alloc_mb=%.2f",
 		countNodes(root.mainTree), len(root.store.states), len(root.store.painted),
 		root.mainTree.monotonicY, float64(ms.HeapAlloc)/(1024*1024))

@@ -394,7 +394,7 @@ func (r *RootWidget) layoutViewport(gtx core.C, visible image.Rectangle, origin 
 	max := gtx.Constraints.Max
 	if r.fill {
 		tree.forceW, tree.forceH = max.X, max.Y
-		if !tree.style.bg.set && tree.style.gradient == nil {
+		if !tree.style.bg.set && tree.style.gradientVal() == nil {
 			tree.style.bg = some(theme.Bg)
 			tree.style.BgGradient(theme.BgGradient)
 		}
@@ -546,7 +546,7 @@ func (r *RootWidget) dispatch(gtx core.C) {
 			}
 			r.clickModifiers = 0
 		}
-		for st.onDrag != nil || st.dragMotion != nil {
+		for st.dragElemState != nil && (st.onDrag != nil || st.dragMotion != nil) {
 			var ev pointer.Event
 			var ok bool
 			if st.dragAccept != nil {

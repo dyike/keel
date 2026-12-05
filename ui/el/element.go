@@ -21,75 +21,266 @@ import (
 // Keep view state and IDs across frames; use Context.Cache for retained trees.
 type Element interface{ node() *Node }
 
+// nodeExtra holds rare Node modifiers (accessibility metadata, rich text
+// ranges, wrapped/grid flow positions, drag/scroll/key/context handlers,
+// custom themes, shimmer, decorate, memos), allocated lazily and pooled in
+// nodeArena so common Div/Text nodes pay zero memory for them.
+type nodeExtra struct {
+	textRanges      []TextRange
+	flowPositions   []image.Point // wrapped/grid child positions within the content box
+	keyContext      string
+	focusOnPress    string // ID to focus on a press no child takes
+	role, name      string
+	value           string
+	focus           func(*Style)
+	disabledStyle   func(*Style)
+	onKey           func(KeyEvent) bool
+	onContextMenu   func()
+	onDoubleClick   func()
+	onDrag          func(DragEvent)
+	onPointerMove   func(x, y float32)
+	dragAccept      func(float32, float32) bool
+	decorate        func(core.C, func())
+	shimmer         *textShimmer
+	contentOverflow *image.Rectangle
+	palette         *theme.Palette // Themed: colors for this subtree
+	onScroll        *scrollHandler
+	keyHint         *actionKeyHint
+	memo            *layoutMemo // allocated only for Context.Cache subtrees
+	tabIndex        int
+	contextButton   pointer.Buttons
+	selected        optional[bool]
+}
+
 // Node holds what an element was built with and, after layout, where it is.
 type Node struct {
-	arena                       *arenaOwner
-	style                       Style
-	hover, active               func(*Style)
-	focus                       func(*Style)
-	focusable                   bool
-	focusSet                    bool
-	focusTrap                   bool
-	tabConfigured, tabSkip      bool
-	tabIndex                    int
-	disabled, effectiveDisabled bool
-	inert, effectiveInert       bool
-	disabledRoot                bool // disabled here, not only by an ancestor
-	disabledStyle               func(*Style)
-	onKey                       func(KeyEvent) bool
-	id                          string
-	keyContext                  string
-	keyHint                     *actionKeyHint
-	children                    []Element
-
-	text                                string
-	shimmer                             *textShimmer
-	content                             *ContentTransition
-	contentOverflow                     *image.Rectangle
-	textRanges                          []TextRange
-	isText                              bool
-	input                               *inputSpec
-	widget                              core.Widget
-	decorate                            func(core.C, func())
-	pose                                *poseSpec
-	layoutMotion                        *Animation
-	sharedLayout                        *sharedLayoutSpec
-	sharedText, sharedAuto, contentAuto bool
-	sharedSubtree                       bool
-	sharedFly                           bool
-	dragMotion                          *DragOptions
-
+	arena         *arenaOwner
+	state         *elemState // this frame's state, set by assignKeys; read through store.of
+	extra         *nodeExtra // rare modifiers, allocated lazily and pooled in nodeArena
+	children      []Element
+	text          string
+	id            string
+	hover, active func(*Style)
 	onClick       func()
-	onContextMenu func()
-	contextButton pointer.Buttons
-	focusOnPress  string         // ID to focus on a press no child takes
-	palette       *theme.Palette // Themed: colors for this subtree
-	onDoubleClick func()
-	onDrag        func(DragEvent)
-	onPointerMove func(x, y float32)
-	dragAccept    func(float32, float32) bool
-	onScroll      *scrollHandler
-	role, name    string
-	value         string
-	selected      optional[bool]
+	widget        core.Widget
+	content       *ContentTransition
+	input         *inputSpec
+	pose          *poseSpec
+	layoutMotion  *Animation
+	sharedLayout  *sharedLayoutSpec
+	dragMotion    *DragOptions
+
+	style     Style
+	textStyle textStyle // resolved, inherited
 
 	// Layout results, in pixels. pos is relative to the parent's border box.
-	pos, size     image.Point
-	forceW        int // set by the parent: stretch or flex size; -1 none
-	forceH        int
-	flowPositions []image.Point // wrapped/grid child positions within the content box
-	contentW      int           // scroll containers: width of the content
-	contentH      int           // scroll containers: height of the content
-	key           stateKey
-	state         *elemState // this frame's state, set by assignKeys; read through store.of
-	textStyle     textStyle  // resolved, inherited
+	pos, size image.Point
+	forceW    int // set by the parent: stretch or flex size; -1 none
+	forceH    int
+	contentW  int // scroll containers: width of the content
+	contentH  int // scroll containers: height of the content
+	key       stateKey
 
+	focusable         bool
+	focusSet          bool
+	focusTrap         bool
+	tabConfigured     bool
+	tabSkip           bool
+	disabled          bool
+	effectiveDisabled bool
+	inert             bool
+	effectiveInert    bool
+	disabledRoot      bool // disabled here, not only by an ancestor
+	isText            bool
+	sharedText        bool
+	sharedAuto        bool
+	contentAuto       bool
+	sharedSubtree     bool
+	sharedFly         bool
 	// Set on subtrees returned by Context.Cache: they are reused across
 	// frames, so a layout with the same inputs can reuse the last result.
 	cached     bool
-	monotonicY bool        // column children have non-decreasing Y bounds for binary-search culling
-	memo       *layoutMemo // allocated only for Context.Cache subtrees
-	reused     bool        // this frame's layout came from memo: skip placing children
+	monotonicY bool // column children have non-decreasing Y bounds for binary-search culling
+	reused     bool // this frame's layout came from memo: skip placing children
+}
+
+func (n *Node) ensureExtra() *nodeExtra {
+	if n.extra == nil {
+		if buildingArena.pooled() {
+			n.extra = buildingArena.allocNodeExtra()
+		} else {
+			n.extra = new(nodeExtra)
+		}
+	}
+	return n.extra
+}
+
+func (n *Node) roleVal() string {
+	if n.extra == nil {
+		return ""
+	}
+	return n.extra.role
+}
+
+func (n *Node) nameVal() string {
+	if n.extra == nil {
+		return ""
+	}
+	return n.extra.name
+}
+
+func (n *Node) valueVal() string {
+	if n.extra == nil {
+		return ""
+	}
+	return n.extra.value
+}
+
+func (n *Node) selectedVal() optional[bool] {
+	if n.extra == nil {
+		return optional[bool]{}
+	}
+	return n.extra.selected
+}
+
+func (n *Node) onDoubleClickVal() func() {
+	if n.extra == nil {
+		return nil
+	}
+	return n.extra.onDoubleClick
+}
+
+func (n *Node) onContextMenuVal() func() {
+	if n.extra == nil {
+		return nil
+	}
+	return n.extra.onContextMenu
+}
+
+func (n *Node) contextButtonVal() pointer.Buttons {
+	if n.extra == nil {
+		return 0
+	}
+	return n.extra.contextButton
+}
+
+func (n *Node) onDragVal() func(DragEvent) {
+	if n.extra == nil {
+		return nil
+	}
+	return n.extra.onDrag
+}
+
+func (n *Node) dragAcceptVal() func(float32, float32) bool {
+	if n.extra == nil {
+		return nil
+	}
+	return n.extra.dragAccept
+}
+
+func (n *Node) onPointerMoveVal() func(x, y float32) {
+	if n.extra == nil {
+		return nil
+	}
+	return n.extra.onPointerMove
+}
+
+func (n *Node) onScrollVal() *scrollHandler {
+	if n.extra == nil {
+		return nil
+	}
+	return n.extra.onScroll
+}
+
+func (n *Node) onKeyVal() func(KeyEvent) bool {
+	if n.extra == nil {
+		return nil
+	}
+	return n.extra.onKey
+}
+
+func (n *Node) focusStyleVal() func(*Style) {
+	if n.extra == nil {
+		return nil
+	}
+	return n.extra.focus
+}
+
+func (n *Node) disabledStyleVal() func(*Style) {
+	if n.extra == nil {
+		return nil
+	}
+	return n.extra.disabledStyle
+}
+
+func (n *Node) decorateVal() func(core.C, func()) {
+	if n.extra == nil {
+		return nil
+	}
+	return n.extra.decorate
+}
+
+func (n *Node) paletteVal() *theme.Palette {
+	if n.extra == nil {
+		return nil
+	}
+	return n.extra.palette
+}
+
+func (n *Node) shimmerVal() *textShimmer {
+	if n.extra == nil {
+		return nil
+	}
+	return n.extra.shimmer
+}
+
+func (n *Node) contentOverflowVal() *image.Rectangle {
+	if n.extra == nil {
+		return nil
+	}
+	return n.extra.contentOverflow
+}
+
+func (n *Node) textRangesVal() []TextRange {
+	if n.extra == nil {
+		return nil
+	}
+	return n.extra.textRanges
+}
+
+func (n *Node) keyContextVal() string {
+	if n.extra == nil {
+		return ""
+	}
+	return n.extra.keyContext
+}
+
+func (n *Node) keyHintVal() *actionKeyHint {
+	if n.extra == nil {
+		return nil
+	}
+	return n.extra.keyHint
+}
+
+func (n *Node) focusOnPressVal() string {
+	if n.extra == nil {
+		return ""
+	}
+	return n.extra.focusOnPress
+}
+
+func (n *Node) memoVal() *layoutMemo {
+	if n.extra == nil {
+		return nil
+	}
+	return n.extra.memo
+}
+
+func (n *Node) tabIndexVal() int {
+	if n.extra == nil {
+		return 0
+	}
+	return n.extra.tabIndex
 }
 
 type layoutMemo struct {
@@ -106,7 +297,7 @@ func (n *Node) isFocusable() bool {
 	return !n.effectiveDisabled && !n.effectiveInert && (n.focusable || !n.focusSet && n.onClick != nil)
 }
 func (n *Node) interactive() bool {
-	return n.focusable || n.onClick != nil || n.onContextMenu != nil || n.onDoubleClick != nil || n.hasDrag() || n.hover != nil || n.active != nil || n.style.cursor != pointer.CursorDefault
+	return n.focusable || n.onClick != nil || n.onContextMenuVal() != nil || n.onDoubleClickVal() != nil || n.hasDrag() || n.hover != nil || n.active != nil || n.style.cursorVal() != pointer.CursorDefault
 }
 
 // Styled carries the builder methods every element shares. T is the element
@@ -149,7 +340,7 @@ func (s *Styled[T]) Child(children ...Element) *T {
 // Call draw once to paint the element and its children. This does not run
 // during measurement, and must not change the element tree or its layout.
 func (s *Styled[T]) Decorate(fn func(gtx core.C, draw func())) *T {
-	s.node().decorate = fn
+	s.node().ensureExtra().decorate = fn
 	return s.self
 }
 
@@ -230,20 +421,32 @@ func (s *Styled[T]) When(cond bool, fn func(*T)) *T {
 
 // Row lays children out left to right. The default is top to bottom.
 func (s *Styled[T]) Row() *T {
-	s.node().style.row, s.node().style.wrap, s.node().style.grid, s.node().style.gridCols = true, false, 0, nil
+	st := &s.node().style
+	st.row, st.wrap = true, false
+	if st.extra != nil {
+		st.extra.grid, st.extra.gridCols = 0, nil
+	}
 	return s.self
 }
 
 // Col lays children out top to bottom (the default).
 func (s *Styled[T]) Col() *T {
-	s.node().style.row, s.node().style.wrap, s.node().style.grid, s.node().style.gridCols = false, false, 0, nil
+	st := &s.node().style
+	st.row, st.wrap = false, false
+	if st.extra != nil {
+		st.extra.grid, st.extra.gridCols = 0, nil
+	}
 	return s.self
 }
 
 // Wrap lays children left to right and starts a new line when width runs out.
 // Gap applies between items and lines; Grow distributes space within each line.
 func (s *Styled[T]) Wrap() *T {
-	s.node().style.row, s.node().style.wrap, s.node().style.grid, s.node().style.gridCols = true, true, 0, nil
+	st := &s.node().style
+	st.row, st.wrap = true, true
+	if st.extra != nil {
+		st.extra.grid, st.extra.gridCols = 0, nil
+	}
 	s.node().style.wrapFit = false
 	return s.self
 }
@@ -261,7 +464,10 @@ func (s *Styled[T]) WrapFit() *T {
 // Gap applies between columns and rows. Children can span tracks with ColSpan
 // and RowSpan.
 func (s *Styled[T]) Grid(columns int) *T {
-	s.node().style.row, s.node().style.wrap, s.node().style.grid, s.node().style.gridCols = false, false, max(columns, 1), nil
+	st := &s.node().style
+	st.row, st.wrap = false, false
+	ex := st.ensureExtra()
+	ex.grid, ex.gridCols = max(columns, 1), nil
 	return s.self
 }
 
@@ -270,31 +476,44 @@ func (s *Styled[T]) Grid(columns int) *T {
 func (s *Styled[T]) GridCols(tracks ...Length) *T {
 	n := s.node()
 	n.style.row, n.style.wrap = false, false
+	ex := n.style.ensureExtra()
 	if len(tracks) == 0 {
-		n.style.grid = 1
-		n.style.gridCols = nil
+		ex.grid = 1
+		ex.gridCols = nil
 		return s.self
 	}
-	n.style.grid = len(tracks)
-	n.style.gridCols = slices.Clone(tracks)
+	ex.grid = len(tracks)
+	ex.gridCols = slices.Clone(tracks)
 	return s.self
 }
 
 // ColSpan sets how many columns a child occupies in a Grid. Values are clamped
 // to 1..the parent's column count; a cell that does not fit starts a new row.
-func (s *Styled[T]) ColSpan(columns int) *T { s.node().style.colSpan = max(1, columns); return s.self }
+func (s *Styled[T]) ColSpan(columns int) *T {
+	s.node().style.ensureExtra().colSpan = max(1, columns)
+	return s.self
+}
 
 // RowSpan sets how many rows a child occupies in a Grid (at least one).
-func (s *Styled[T]) RowSpan(rows int) *T { s.node().style.rowSpan = max(1, rows); return s.self }
+func (s *Styled[T]) RowSpan(rows int) *T {
+	s.node().style.ensureExtra().rowSpan = max(1, rows)
+	return s.self
+}
 
 // Gap puts dp between children.
 func (s *Styled[T]) Gap(dp float32) *T { s.node().style.gap = dp; return s.self }
 
 // ColGap overrides the horizontal gap between columns/items in Grid and Wrap containers.
-func (s *Styled[T]) ColGap(dp float32) *T { s.node().style.colGap = some(dp); return s.self }
+func (s *Styled[T]) ColGap(dp float32) *T {
+	s.node().style.ensureExtra().colGap = some(dp)
+	return s.self
+}
 
 // RowGap overrides the vertical gap between rows/lines in Grid and Wrap containers.
-func (s *Styled[T]) RowGap(dp float32) *T { s.node().style.rowGap = some(dp); return s.self }
+func (s *Styled[T]) RowGap(dp float32) *T {
+	s.node().style.ensureExtra().rowGap = some(dp)
+	return s.self
+}
 
 // Justify places children along the main axis: Start, Center, End, SpaceBetween, SpaceAround.
 func (s *Styled[T]) Justify(a Align) *T { s.node().style.justify = a; return s.self }
@@ -346,7 +565,7 @@ func (s *Styled[T]) MaxH(l Length) *T { s.node().style.maxH = l; return s.self }
 // Explicit heights take precedence. Zero clears the ratio; invalid values are ignored.
 func (s *Styled[T]) AspectRatio(ratio float32) *T {
 	if ratio >= 0 && !math.IsInf(float64(ratio), 0) {
-		s.node().style.aspectRatio = ratio
+		s.node().style.ensureExtra().aspectRatio = ratio
 	}
 	return s.self
 }
@@ -402,24 +621,36 @@ func (s *Styled[T]) StickToBottom() *T { s.node().style.stickBottom = true; retu
 // ScrollToEndOn scrolls a ScrollY container to the end whenever version
 // changes, and resumes StickToBottom: pass the number of messages so that
 // sending one jumps to it even after the user scrolled up to read.
-func (s *Styled[T]) ScrollToEndOn(version int) *T { s.node().style.endVersion = version; return s.self }
+func (s *Styled[T]) ScrollToEndOn(version int) *T {
+	s.node().style.ensureExtra().endVersion = version
+	return s.self
+}
 
 // KeepBottomOn keeps the distance from the bottom of a ScrollY element when
 // version changes, so content inserted above (older chat history) does not
 // move what is on screen. Bump version in the same callback that inserts.
-func (s *Styled[T]) KeepBottomOn(version int) *T { s.node().style.keepVersion = version; return s.self }
+func (s *Styled[T]) KeepBottomOn(version int) *T {
+	s.node().style.ensureExtra().keepVersion = version
+	return s.self
+}
 
 // Absolute takes the element out of flow and places it by Top/Right/Bottom/Left
 // within its parent's padding box.
-func (s *Styled[T]) Absolute() *T         { s.node().style.absolute = true; return s.self }
-func (s *Styled[T]) Top(dp float32) *T    { s.node().style.top = some(dp); return s.self }
-func (s *Styled[T]) Right(dp float32) *T  { s.node().style.right = some(dp); return s.self }
-func (s *Styled[T]) Bottom(dp float32) *T { s.node().style.bottom = some(dp); return s.self }
-func (s *Styled[T]) Left(dp float32) *T   { s.node().style.left = some(dp); return s.self }
+func (s *Styled[T]) Absolute() *T      { s.node().style.absolute = true; return s.self }
+func (s *Styled[T]) Top(dp float32) *T { s.node().style.ensureExtra().top = some(dp); return s.self }
+func (s *Styled[T]) Right(dp float32) *T {
+	s.node().style.ensureExtra().right = some(dp)
+	return s.self
+}
+func (s *Styled[T]) Bottom(dp float32) *T {
+	s.node().style.ensureExtra().bottom = some(dp)
+	return s.self
+}
+func (s *Styled[T]) Left(dp float32) *T { s.node().style.ensureExtra().left = some(dp); return s.self }
 
 // Translate moves painting, hit areas and anchors by dp without changing layout.
 func (s *Styled[T]) Translate(x, y float32) *T {
-	s.node().style.translate = [2]float32{x, y}
+	s.node().style.ensureExtra().translate = [2]float32{x, y}
 	return s.self
 }
 
@@ -444,20 +675,20 @@ func (s *Styled[T]) Glass() *T { return s.GlassStyle(GlassRegular) }
 // GlassStyle selects the Liquid Glass surface style (GlassRegular, GlassClear,
 // GlassProminent, or GlassNone).
 func (s *Styled[T]) GlassStyle(style GlassStyle) *T {
-	s.node().style.glass.Style = style
+	s.node().style.ensureGlass().Style = style
 	return s.self
 }
 
 // GlassTint sets the translucent tint color of a Liquid Glass surface.
 func (s *Styled[T]) GlassTint(c color.NRGBA) *T {
-	s.node().style.glass.Tint = c
+	s.node().style.ensureGlass().Tint = c
 	return s.self
 }
 
 // GlassSpecular aims the specular rim highlight at normalized coordinates
 // (0..1) inside the element, e.g. from OnPointerMove.
 func (s *Styled[T]) GlassSpecular(x, y float32) *T {
-	g := &s.node().style.glass
+	g := s.node().style.ensureGlass()
 	g.HasSpec = true
 	g.SpecX = min(max(x, 0), 1)
 	g.SpecY = min(max(y, 0), 1)
@@ -470,7 +701,7 @@ func (s *Styled[T]) GlassMerge(spacing float32) *T {
 	if spacing < 0 {
 		spacing = 0
 	}
-	s.node().style.glass.Spacing = spacing
+	s.node().style.ensureGlass().Spacing = spacing
 	return s.self
 }
 
@@ -485,7 +716,11 @@ func (s *Styled[T]) BorderDashed(on bool) *T { s.node().style.BorderDashed(on); 
 
 // Rounded rounds the corners by dp; backgrounds, borders and hit areas follow.
 func (s *Styled[T]) Rounded(dp float32) *T {
-	s.node().style.radius, s.node().style.corners = dp, optional[[4]float32]{}
+	st := &s.node().style
+	st.radius = dp
+	if st.extra != nil {
+		st.extra.corners = optional[[4]float32]{}
+	}
 	return s.self
 }
 
@@ -493,16 +728,22 @@ func (s *Styled[T]) Rounded(dp float32) *T {
 // bottom right, bottom left. Joined controls, such as a button group, use it
 // to round only their outer corners. A later Rounded makes them uniform again.
 func (s *Styled[T]) RoundedCorners(topLeft, topRight, bottomRight, bottomLeft float32) *T {
-	s.node().style.corners = some([4]float32{topLeft, topRight, bottomRight, bottomLeft})
+	s.node().style.ensureExtra().corners = some([4]float32{topLeft, topRight, bottomRight, bottomLeft})
 	return s.self
 }
 
 // CursorPointer shows a hand over the element.
-func (s *Styled[T]) CursorPointer() *T { s.node().style.cursor = pointer.CursorPointer; return s.self }
+func (s *Styled[T]) CursorPointer() *T {
+	s.node().style.ensureExtra().cursor = pointer.CursorPointer
+	return s.self
+}
 
 // Cursor sets the pointer shape over the element, e.g. pointer.CursorColResize
 // on a splitter.
-func (s *Styled[T]) Cursor(c pointer.Cursor) *T { s.node().style.cursor = c; return s.self }
+func (s *Styled[T]) Cursor(c pointer.Cursor) *T {
+	s.node().style.ensureExtra().cursor = c
+	return s.self
+}
 
 // Text style, inherited by descendant text like CSS.
 
@@ -524,7 +765,11 @@ func (s *Styled[T]) TextAlign(a Align) *T {
 func (s *Styled[T]) Medium() *T { return s.Weight(font.Medium) }
 
 // Weight sets any font weight; Bold and Medium are the common ones.
-func (s *Styled[T]) Weight(w font.Weight) *T { s.node().style.text.weight = some(w); return s.self }
+func (s *Styled[T]) Weight(w font.Weight) *T {
+	t := &s.node().style.text
+	t.weight, t.weightSet = int16(w), true
+	return s.self
+}
 
 // Italic sets the italic style, for asides such as an agent's reasoning.
 // Descendants inherit it; fonts without italics are slanted by the shaper.
@@ -543,7 +788,10 @@ func (s *Styled[T]) LineHeight(scale float32) *T {
 // Shadow lifts the element with a soft shadow below it, in theme.Shadow's
 // color: theme.ElevationMd for popovers and menus, ElevationLg for dialogs.
 // The shadow is drawn outside the element and does not change its size.
-func (s *Styled[T]) Shadow(e theme.Elevation) *T { s.node().style.shadow = &e; return s.self }
+func (s *Styled[T]) Shadow(e theme.Elevation) *T {
+	s.node().style.ensureExtra().shadow = &e
+	return s.self
+}
 
 // Opacity draws the element and its descendants at this alpha, 0..1.
 func (s *Styled[T]) Opacity(a float32) *T {
@@ -555,7 +803,7 @@ func (s *Styled[T]) Opacity(a float32) *T {
 }
 
 // MaxLines truncates text to n lines with an ellipsis.
-func (s *Styled[T]) MaxLines(n int) *T { s.node().style.text.lines = n; return s.self }
+func (s *Styled[T]) MaxLines(n int) *T { s.node().style.text.lines = int32(n); return s.self }
 
 // State variants: visual changes while hovered or pressed.
 func (s *Styled[T]) Hover(fn func(*Style)) *T  { s.node().hover = fn; return s.self }
@@ -568,22 +816,25 @@ func (s *Styled[T]) Active(fn func(*Style)) *T { s.node().active = fn; return s.
 func (s *Styled[T]) OnClick(fn func()) *T { s.node().onClick = fn; return s.self }
 
 // OnDoubleClick runs fn on a double click (OnClick also sees both clicks).
-func (s *Styled[T]) OnDoubleClick(fn func()) *T { s.node().onDoubleClick = fn; return s.self }
+func (s *Styled[T]) OnDoubleClick(fn func()) *T {
+	s.node().ensureExtra().onDoubleClick = fn
+	return s.self
+}
 
 // Agent semantics: roles are inferred (OnClick → button, Text → text, Input
 // → textbox); these override or add to that.
 
 // Role sets the role agents see, e.g. "tab", "row", "option", "dialog".
-func (s *Styled[T]) Role(role string) *T { s.node().role = role; return s.self }
+func (s *Styled[T]) Role(role string) *T { s.node().ensureExtra().role = role; return s.self }
 
 // Name sets the name agents see; by default it is the text inside.
-func (s *Styled[T]) Name(name string) *T { s.node().name = name; return s.self }
+func (s *Styled[T]) Name(name string) *T { s.node().ensureExtra().name = name; return s.self }
 
 // Value reports a value with the role, e.g. "40%" for a progressbar.
-func (s *Styled[T]) Value(v string) *T { s.node().value = v; return s.self }
+func (s *Styled[T]) Value(v string) *T { s.node().ensureExtra().value = v; return s.self }
 
 // Selected reports a selected or checked state to agents.
-func (s *Styled[T]) Selected(v bool) *T { s.node().selected = some(v); return s.self }
+func (s *Styled[T]) Selected(v bool) *T { s.node().ensureExtra().selected = some(v); return s.self }
 
 func newNode() *Node {
 	if buildingArena != nil {
@@ -652,15 +903,17 @@ func Map[T any](items []T, fn func(int, T) Element) []Element {
 // PinLeft keeps an element at an offset from its nearest ScrollX viewport's
 // left edge. It retains layout space and paints above unpinned siblings.
 func (s *Styled[T]) PinLeft(dp float32) *T {
-	s.node().style.pinX = -1
-	s.node().style.pinOffset = max(0, dp)
+	ex := s.node().style.ensureExtra()
+	ex.pinX = -1
+	ex.pinOffset = max(0, dp)
 	return s.self
 }
 
 // PinRight is PinLeft relative to the right edge.
 func (s *Styled[T]) PinRight(dp float32) *T {
-	s.node().style.pinX = 1
-	s.node().style.pinOffset = max(0, dp)
+	ex := s.node().style.ensureExtra()
+	ex.pinX = 1
+	ex.pinOffset = max(0, dp)
 	return s.self
 }
 
@@ -674,11 +927,14 @@ func (s *Styled[T]) OnContextMenu(fn func()) *T { return s.OnMousePress(pointer.
 func (s *Styled[T]) OnMousePress(button pointer.Buttons, fn func()) *T {
 	switch button {
 	case 0:
-		s.node().onContextMenu = nil
-		s.node().contextButton = 0
+		if ex := s.node().extra; ex != nil {
+			ex.onContextMenu = nil
+			ex.contextButton = 0
+		}
 	case pointer.ButtonPrimary, pointer.ButtonSecondary, pointer.ButtonTertiary:
-		s.node().onContextMenu = fn
-		s.node().contextButton = button
+		ex := s.node().ensureExtra()
+		ex.onContextMenu = fn
+		ex.contextButton = button
 	}
 	return s.self
 }
@@ -706,7 +962,7 @@ func (cx *Context) Themed(p theme.Palette, v View) *DivEl {
 	child := v.Render(cx)
 	restore()
 	d := Div().Items(Stretch).Child(child)
-	d.node().palette = &p
+	d.node().ensureExtra().palette = &p
 	return d
 }
 
@@ -717,7 +973,7 @@ func (s *Styled[T]) ScrollOffset(x, y float32) *T {
 	if math.IsNaN(float64(x)) || math.IsInf(float64(x), 0) || math.IsNaN(float64(y)) || math.IsInf(float64(y), 0) {
 		return s.self
 	}
-	s.node().style.controlledScroll = &[2]float32{x, y}
+	s.node().style.ensureExtra().controlledScroll = &[2]float32{x, y}
 	return s.self
 }
 
@@ -727,16 +983,18 @@ func (s *Styled[T]) ScrollOffset(x, y float32) *T {
 // not a font baseline. Pass an element from the current render tree.
 func (s *Styled[T]) ContentBottom(target Element) *T {
 	n := s.node()
-	n.style.contentBottom = nil
+	if n.style.extra != nil {
+		n.style.extra.contentBottom = nil
+	}
 	if target != nil {
 		child := target.node()
 		checkElementOwner(n, child)
-		n.style.contentBottom = child
+		n.style.ensureExtra().contentBottom = child
 	}
 	return s.self
 }
 
-func (n *Node) hasDrag() bool { return n.onDrag != nil || n.dragMotion != nil }
+func (n *Node) hasDrag() bool { return n.onDragVal() != nil || n.dragMotion != nil }
 func (n *Node) hasVisualMotion() bool {
 	return n.pose != nil || n.layoutMotion != nil || n.dragMotion != nil || n.sharedLayout != nil
 }
@@ -745,6 +1003,6 @@ func (n *Node) hasVisualMotion() bool {
 // consuming clicks from children. Disabled or modal-blocked elements do not
 // receive these callbacks.
 func (s *Styled[T]) OnPointerMove(fn func(x, y float32)) *T {
-	s.node().onPointerMove = fn
+	s.node().ensureExtra().onPointerMove = fn
 	return s.self
 }

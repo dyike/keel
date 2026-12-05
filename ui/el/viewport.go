@@ -97,7 +97,7 @@ func (cx *Context) ScrollIntoView(id string, top, bottom float32) {
 
 func (cx *Context) scrollElem(id string) *elemState {
 	for _, st := range cx.root.store.states {
-		if st.id == id && (st.scrolled || st.scrolledX) {
+		if st.id == id && st.scrollElemState != nil && (st.scrolled || st.scrolledX) {
 			return st
 		}
 	}

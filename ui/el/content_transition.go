@@ -103,7 +103,7 @@ func (e *engine) contentSnapshot(n *Node, inner image.Rectangle) textContentSnap
 	g := e.gtx
 	g.Constraints = layout.Constraints{Max: inner.Size()}
 	lb := e.label(n, n.text)
-	return textContentSnapshot{value: n.text, params: labelParameters(g, lb), shaper: lb.Shaper, color: lb.Color, ranges: n.textRanges,
+	return textContentSnapshot{value: n.text, params: labelParameters(g, lb), shaper: lb.Shaper, color: lb.Color, ranges: n.textRangesVal(),
 		origin: inner.Min.Add(image.Pt(0, e.textShift(n, scriptOf(n.text)))), size: inner.Size(), metric: e.m}
 }
 
@@ -581,9 +581,10 @@ func (e *engine) placeContentOverflow(n *Node) {
 	}
 	for _, element := range n.children {
 		c := element.node()
-		if !c.style.hidden && c.contentOverflow != nil {
-			at := c.pos.Add(image.Pt(e.dp(c.style.translate[0]), e.dp(c.style.translate[1])))
-			bounds = bounds.Union(c.contentOverflow.Add(at))
+		if ov := c.contentOverflowVal(); !c.style.hidden && ov != nil {
+			tr := c.style.translateVal()
+			at := c.pos.Add(image.Pt(e.dp(tr[0]), e.dp(tr[1])))
+			bounds = bounds.Union(ov.Add(at))
 		}
 	}
 	box := image.Rectangle{Max: n.size}
@@ -591,9 +592,11 @@ func (e *engine) placeContentOverflow(n *Node) {
 		bounds = bounds.Intersect(box)
 	}
 	if bounds.Empty() || bounds.In(box) {
-		n.contentOverflow = nil
+		if n.extra != nil {
+			n.extra.contentOverflow = nil
+		}
 	} else {
-		n.contentOverflow = &bounds
+		n.ensureExtra().contentOverflow = &bounds
 	}
 }
 

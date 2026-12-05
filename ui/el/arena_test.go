@@ -59,7 +59,7 @@ func TestArenaReusesNodesButNotPointerHandles(t *testing.T) {
 	oldBox, oldLabel, oldField, oldEmbedded := box, label, field, embedded
 	nodes := [4]*Node{box.node(), label.node(), field.node(), embedded.node()}
 	childStorage := &box.node().children[0]
-	rangeStorage := &label.node().textRanges[0]
+	rangeStorage := &label.node().extra.textRanges[0]
 	frame()
 	if box == oldBox || label == oldLabel || field == oldField || embedded == oldEmbedded {
 		t.Fatal("a pointer handle was overwritten by the next pass")
@@ -67,7 +67,7 @@ func TestArenaReusesNodesButNotPointerHandles(t *testing.T) {
 	if got := [4]*Node{box.node(), label.node(), field.node(), embedded.node()}; got != nodes {
 		t.Fatal("node slots were not reused")
 	}
-	if childStorage != &box.node().children[0] || rangeStorage != &label.node().textRanges[0] {
+	if childStorage != &box.node().children[0] || rangeStorage != &label.node().extra.textRanges[0] {
 		t.Fatal("node slice storage was not retained")
 	}
 	for _, fn := range []func(){
