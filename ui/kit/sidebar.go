@@ -3,6 +3,7 @@ package kit
 import (
 	"image/color"
 	"slices"
+	"sort"
 	"strconv"
 
 	"github.com/dyike/keel/gio/font"
@@ -31,6 +32,23 @@ type sidebarSection struct {
 	title  string
 	action el.View
 	items  []SidebarItem
+}
+
+type sidebarRowKind uint8
+
+const (
+	sidebarRowHeading sidebarRowKind = iota
+	sidebarRowDivider
+	sidebarRowItem
+)
+
+type sidebarRow struct {
+	kind       sidebarRowKind
+	top        float32
+	height     float32
+	sectionIdx int
+	item       *SidebarItem
+	depth      int
 }
 
 // SidebarView is the app's navigation column: sections of items, one
@@ -62,6 +80,8 @@ type SidebarView struct {
 	query          string
 	expanded       map[string]bool
 	positions      map[string]float32
+	rows           []sidebarRow
+	visibleIDs     []string
 	revealID       string
 	labelIDs       map[string]string
 	tips           map[string]*TooltipView
@@ -333,47 +353,115 @@ func (v *SidebarView) Render(cx *el.Context) el.Element {
 	if v.revealID != "" {
 		v.expandParents(v.revealID)
 	}
-	ids := v.ids()
-	// Menu cleanup visits the model once. Looking up every ID by walking
-	// the whole tree made even closed project descendants cost O(n²).
-	listed := make(map[string]bool, len(ids))
-	for _, id := range ids {
-		listed[id] = true
+	if v.positions == nil {
+		v.positions = make(map[string]float32)
+	} else {
+		clear(v.positions)
 	}
-	var closeHiddenMenus func([]SidebarItem)
-	closeHiddenMenus = func(items []SidebarItem) {
+	v.rows = v.rows[:0]
+	v.visibleIDs = v.visibleIDs[:0]
+	y := float32(0)
+	gap := float32(theme.SpaceXs)
+	var collectItems func([]SidebarItem, int)
+	collectItems = func(items []SidebarItem, depth int) {
 		for i := range items {
 			it := &items[i]
-			if it.ContextMenu != nil && (v.disabled || it.Disabled || !listed[it.ID]) {
-				it.ContextMenu.SetValue(false)
-			}
-			closeHiddenMenus(it.Children)
-		}
-	}
-	for _, section := range v.sections {
-		closeHiddenMenus(section.items)
-	}
-	v.positions = map[string]float32{}
-	y := float32(0)
-	var addItems func([]SidebarItem, int)
-	addItems = func(items []SidebarItem, depth int) {
-		for _, it := range items {
-			if !v.shown(it) {
+			if !v.shown(*it) {
 				continue
 			}
 			v.positions[it.ID] = y
-			y += v.rowHeight + theme.SpaceXs
-			body.Child(v.item(cx, base, it, ids, depth))
-			if v.open(it) {
-				addItems(it.Children, depth+1)
+			v.visibleIDs = append(v.visibleIDs, it.ID)
+			v.rows = append(v.rows, sidebarRow{
+				kind:   sidebarRowItem,
+				top:    y,
+				height: v.rowHeight,
+				item:   it,
+				depth:  depth,
+			})
+			y += v.rowHeight + gap
+			if v.open(*it) {
+				collectItems(it.Children, depth+1)
 			}
 		}
 	}
-	for i, s := range v.sections {
+	for i := range v.sections {
+		s := &v.sections[i]
 		if !slices.ContainsFunc(s.items, v.shown) && (s.action == nil || v.query != "" || v.Collapsed()) {
 			continue
 		}
 		if s.title != "" && !v.Collapsed() {
+			v.rows = append(v.rows, sidebarRow{
+				kind:       sidebarRowHeading,
+				top:        y,
+				height:     headingHeight,
+				sectionIdx: i,
+			})
+			y += headingHeight + gap
+		} else if i > 0 {
+			v.rows = append(v.rows, sidebarRow{
+				kind:   sidebarRowDivider,
+				top:    y,
+				height: 17,
+			})
+			y += 17 + gap
+		}
+		collectItems(s.items, 0)
+	}
+	// Close any open context menu whose item is hidden or disabled. Only touch
+	// items with an open menu so scrolling stays O(1) in map allocations.
+	var closeHiddenMenus func([]SidebarItem)
+	closeHiddenMenus = func(items []SidebarItem) {
+		for i := range items {
+			it := &items[i]
+			if it.ContextMenu != nil && it.ContextMenu.Value() {
+				if _, ok := v.positions[it.ID]; !ok || v.disabled || it.Disabled {
+					it.ContextMenu.SetValue(false)
+				}
+			}
+			if len(it.Children) > 0 {
+				closeHiddenMenus(it.Children)
+			}
+		}
+	}
+	for i := range v.sections {
+		closeHiddenMenus(v.sections[i].items)
+	}
+
+	first, last := 0, len(v.rows)
+	if len(v.rows) > 0 {
+		off, view, _ := cx.ScrollState(base + "/scroll")
+		if view <= 0 {
+			if v.height > 0 {
+				view = v.height
+			} else if viewportHeight > 0 {
+				view = viewportHeight
+			} else {
+				view = 600
+			}
+		}
+		overscan := v.rowHeight * 2
+		minY := max(float32(0), off-overscan)
+		maxY := off + view + overscan
+		first = sort.Search(len(v.rows), func(i int) bool {
+			return v.rows[i].top+v.rows[i].height > minY
+		})
+		last = sort.Search(len(v.rows), func(i int) bool {
+			return v.rows[i].top >= maxY
+		})
+		if first > last {
+			first = last
+		}
+	}
+	if first > 0 {
+		spacerH := max(float32(0), v.rows[first].top-gap)
+		body.Child(el.Div().NoShrink().H(el.Dp(spacerH)))
+	}
+	ids := v.visibleIDs
+	for i := first; i < last; i++ {
+		row := v.rows[i]
+		switch row.kind {
+		case sidebarRowHeading:
+			s := &v.sections[row.sectionIdx]
 			titleColor := theme.Muted
 			if v.titleColor != nil {
 				titleColor = *v.titleColor
@@ -384,12 +472,17 @@ func (v *SidebarView) Render(cx *el.Context) el.Element {
 				heading.Pr(0).Child(s.action.Render(cx))
 			}
 			body.Child(heading)
-			y += headingHeight + theme.SpaceXs
-		} else if i > 0 {
+		case sidebarRowDivider:
 			body.Child(el.Div().H(el.Dp(17)).Px(theme.SpaceMd).Justify(el.Center).Child(el.Div().H(el.Dp(1)).Bg(theme.Border)))
-			y += 21
+		case sidebarRowItem:
+			body.Child(v.item(cx, base, *row.item, ids, row.depth))
 		}
-		addItems(s.items, 0)
+	}
+	if last < len(v.rows) && last > 0 {
+		totalHeight := v.rows[len(v.rows)-1].top + v.rows[len(v.rows)-1].height
+		lastBottom := v.rows[last-1].top + v.rows[last-1].height
+		spacerH := max(float32(0), totalHeight-lastBottom-gap)
+		body.Child(el.Div().NoShrink().H(el.Dp(spacerH)))
 	}
 	nav.Child(body)
 	if v.footer != nil {
