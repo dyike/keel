@@ -266,3 +266,42 @@ func TestRunWatchRootsIncludeWorkspaceModules(t *testing.T) {
 		t.Fatal("workspace edit not detected")
 	}
 }
+
+func TestModuleFilesChanged(t *testing.T) {
+	base := runSnapshot{
+		"/proj/main.go": {size: 100, modified: 1},
+		"/proj/go.mod":  {size: 50, modified: 1},
+	}
+	goEdit := runSnapshot{
+		"/proj/main.go": {size: 120, modified: 2},
+		"/proj/go.mod":  {size: 50, modified: 1},
+	}
+	if moduleFilesChanged(base, goEdit) {
+		t.Fatal("editing main.go should not trigger module root rescan")
+	}
+	modEdit := runSnapshot{
+		"/proj/main.go": {size: 100, modified: 1},
+		"/proj/go.mod":  {size: 64, modified: 2},
+	}
+	if !moduleFilesChanged(base, modEdit) {
+		t.Fatal("editing go.mod should trigger module root rescan")
+	}
+	workAdded := runSnapshot{
+		"/proj/main.go": {size: 100, modified: 1},
+		"/proj/go.mod":  {size: 50, modified: 1},
+		"/proj/go.work": {size: 32, modified: 2},
+	}
+	if !moduleFilesChanged(base, workAdded) {
+		t.Fatal("adding go.work should trigger module root rescan")
+	}
+}
+
+func TestRunLinkFlagsOmitsDWARF(t *testing.T) {
+	cfg := &Config{AppID: "com.example.dev"}
+	if got := runLinkFlags(cfg, "linux"); !strings.Contains(got, "-w ") {
+		t.Fatalf("expected -w in dev link flags, got %q", got)
+	}
+	if got := runLinkFlags(cfg, "windows"); !strings.Contains(got, "-w ") || !strings.Contains(got, "-H=windowsgui") {
+		t.Fatalf("expected -w and -H=windowsgui on windows, got %q", got)
+	}
+}

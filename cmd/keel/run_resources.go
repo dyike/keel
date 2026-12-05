@@ -10,7 +10,9 @@ import (
 )
 
 func runLinkFlags(cfg *Config, platform string) string {
-	flags := appIDFlag(cfg)
+	// Skip DWARF in development runs for faster incremental linking while
+	// keeping Go symbol tables for readable panics and stack traces.
+	flags := "-w " + appIDFlag(cfg)
 	if platform == "windows" {
 		flags += " -H=windowsgui"
 	}

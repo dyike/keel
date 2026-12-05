@@ -134,13 +134,20 @@ func (w runOutput) Write(p []byte) (int, error) {
 	return w.writer.Write(p)
 }
 
+const (
+	watchPollInterval = 75 * time.Millisecond
+	watchDebounce     = 75 * time.Millisecond
+)
+
 type runBuild struct {
 	binary, icon string
 	cleanup      func()
+	dur          time.Duration
 	err          error
 }
 
 func (c *cli) compileRun(ctx context.Context, dir, tmp string, generation int) runBuild {
+	start := time.Now()
 	result := runBuild{cleanup: func() {}}
 	cfg, err := loadConfig(dir)
 	if err != nil {
@@ -174,6 +181,7 @@ func (c *cli) compileRun(ctx context.Context, dir, tmp string, generation int) r
 			result.cleanup = func() { cleanupBundle(); cleanupIcon() }
 		}
 	}
+	result.dur = time.Since(start)
 	return result
 }
 
@@ -202,7 +210,7 @@ func (c *cli) watchProject(ctx context.Context, dir string, args []string) error
 		return err
 	}
 	fmt.Fprintln(runner.out, "keel: watching project and local dependencies; Ctrl+C to stop")
-	ticker := time.NewTicker(200 * time.Millisecond)
+	ticker := time.NewTicker(watchPollInterval)
 	defer ticker.Stop()
 	builds := make(chan runBuild, 1)
 	var buildCancel context.CancelFunc
@@ -222,10 +230,11 @@ func (c *cli) watchProject(ctx context.Context, dir string, args []string) error
 		appCleanup()
 	}()
 	dirty := true
+	rootsDirty := false
 	changed := time.Time{}
 	generation := 0
 	for {
-		if dirty && buildCancel == nil && time.Since(changed) >= 200*time.Millisecond {
+		if dirty && buildCancel == nil && time.Since(changed) >= watchDebounce {
 			dirty = false
 			generation++
 			buildCtx, cancel := context.WithCancel(ctx)
@@ -243,6 +252,9 @@ func (c *cli) watchProject(ctx context.Context, dir string, args []string) error
 				continue
 			}
 			if !maps.Equal(snapshot, next) {
+				if moduleFilesChanged(snapshot, next) {
+					rootsDirty = true
+				}
 				snapshot = next
 				dirty = true
 				changed = time.Now()
@@ -301,16 +313,19 @@ func (c *cli) watchProject(ctx context.Context, dir string, args []string) error
 			appDone = make(chan error, 1)
 			current, done := app, appDone
 			go func() { done <- current.Wait() }()
-			fmt.Fprintf(runner.out, "keel: running (hot reload enabled; pid %d)\n", app.Process.Pid)
-			// A changed go.mod/go.work may add or remove local replacements.
-			rootsCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-			nextRoots := runWatchRoots(rootsCtx, dir)
-			cancel()
-			if !sameRunRoots(roots, nextRoots) {
-				roots = nextRoots
-				snapshot, err = snapshotRunFiles(roots)
-				if err != nil {
-					return err
+			fmt.Fprintf(runner.out, "keel: built in %dms; running (hot reload enabled; pid %d)\n", result.dur.Milliseconds(), app.Process.Pid)
+			// Only re-query go.mod/go.work replacements when module files changed.
+			if rootsDirty {
+				rootsDirty = false
+				rootsCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+				nextRoots := runWatchRoots(rootsCtx, dir)
+				cancel()
+				if !sameRunRoots(roots, nextRoots) {
+					roots = nextRoots
+					snapshot, err = snapshotRunFiles(roots)
+					if err != nil {
+						return err
+					}
 				}
 			}
 		case err := <-appDone:
@@ -323,6 +338,27 @@ func (c *cli) watchProject(ctx context.Context, dir string, args []string) error
 			fmt.Fprintln(runner.errw, "keel: application exited; waiting for changes:", err)
 		}
 	}
+}
+
+func moduleFilesChanged(prev, next runSnapshot) bool {
+	isModFile := func(path string) bool {
+		switch filepath.Base(path) {
+		case "go.mod", "go.work":
+			return true
+		}
+		return false
+	}
+	for path, info := range prev {
+		if isModFile(path) && next[path] != info {
+			return true
+		}
+	}
+	for path, info := range next {
+		if isModFile(path) && prev[path] != info {
+			return true
+		}
+	}
+	return false
 }
 
 func sameRunRoots(a, b []string) bool {
