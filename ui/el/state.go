@@ -71,74 +71,76 @@ func childKey(parent stateKey, id string, index int) stateKey {
 	return stateKey(h)
 }
 
+// bgEaseState holds background color transition state for elements with hover
+// or pressed styles, allocated lazily on first eased paint.
+type bgEaseState struct {
+	shown, from, to color.NRGBA
+	start           time.Time
+}
+
 // elemState is what an element keeps between frames.
+// Fields are ordered by alignment to minimize struct padding.
 type elemState struct {
-	pose          *poseState
-	content       *textContentState
-	layoutMotion  *layoutMotionState
-	dragMotion    *dragMotionState
-	hoverTag      int
-	hovered       bool
+	pose         *poseState
+	content      *textContentState
+	layoutMotion *layoutMotionState
+	dragMotion   *dragMotionState
+	keyParent    *elemState
+	onScroll     *scrollHandler
+	hold         *touchHold // a finger held down for a context menu
+	bg           *bgEaseState
+	*scrollElemState
+	*dragElemState
+	// Text editing state is large and unused by buttons, keyed rows and scroll
+	// containers. Keep the editor pointer here for generic focus checks.
+	editor     *widget.Editor
+	selectable *widget.Selectable
+	*inputState
+
 	onPointerMove func(x, y float32)
+	onKey         func(KeyEvent) bool
+	onClick       func()
+	onContextMenu func()
+	onDoubleClick func()
+
+	id         string
+	pressedKey key.Name
+	pressFocus string
+	keyFilters []event.Filter
+
+	keyFrame     uint64
+	enabledFrame uint64 // last live, visible, enabled paint
+	frame        uint64 // last frame the element was painted in
+	paintMark    uint64 // dedup mark for store.painted
+
+	click    gesture.Click
+	size     image.Point // painted size in px, for drag events
+	hoverTag int
+
+	contextButton pointer.Buttons
+	filterMode    uint8
+	hovered       bool
 	blocked       bool
-	id            string
 	focusable     bool
 	disabled      bool
-	onKey         func(KeyEvent) bool
-	keyParent     *elemState
-	keyFrame      uint64
-	pressedKey    key.Name
-	keyFilters    []event.Filter
-	filterMode    uint8
 	// Pointer focus keeps keyboard routing without drawing a focus ring.
 	pointerFocus bool
 	// inputRing: the editor took focus from the keyboard or a program, so its
 	// field shows a ring. A click shows only the caret, as native fields do.
 	// inputSource says el already knows the source of the pending focus;
 	// otherwise (Gio's own Tab, a press on the text) a recent press decides.
-	inputRing, inputSource bool
-
-	enabledFrame uint64 // last live, visible, enabled paint
-	frame        uint64 // last frame the element was painted in
-	paintMark    uint64 // dedup mark for store.painted
-
-	click         gesture.Click
-	onClick       func()
-	onContextMenu func()
-	contextButton pointer.Buttons
-	contextTag    struct{}
-	touchHold     touchHold // a finger held down for a context menu
-	holdFired     bool      // the hold opened a menu: its release is no click
-	onDoubleClick func()
-	onScroll      *scrollHandler
-	scrollTag     struct{}
-	size          image.Point // painted size in px, for drag events
-	clickable     bool        // registered a click area last frame
-	// FocusOnPress, and an input's padding: a press here focuses pressFocus,
-	// or this input's own editor.
-	pressTag    struct{}
-	pressFocus  string
-	pressEditor bool
-	pressable   bool
-
-	// The background shown last frame and the change it is easing through,
-	// for elements with hover or pressed styles.
-	bgShown, bgFrom, bgTo color.NRGBA
-	bgStart               time.Time
-	bgInit                bool
-	fresh                 bool // created this frame: dispatch has not seen it yet
-
+	inputRing, inputSource   bool
+	holdFired                bool // the hold opened a menu: its release is no click
+	clickable                bool // registered a click area last frame
+	pressEditor              bool
+	pressable                bool
+	fresh                    bool // created this frame: dispatch has not seen it yet
 	scrollableX, scrollableY bool
-	*scrollElemState
-	*dragElemState
-
-	// Text editing state is large and unused by buttons, keyed rows and scroll
-	// containers. Keep the editor pointer here for generic focus checks.
-	editor       *widget.Editor
-	selectable   *widget.Selectable
-	edInit       bool
-	inputFocused bool
-	*inputState
+	edInit                   bool
+	inputFocused             bool
+	contextTag               uint8
+	scrollTag                uint8
+	pressTag                 uint8
 }
 
 func (st *elemState) ensureSelectable() *widget.Selectable {
@@ -252,7 +254,7 @@ func (s *store) beginPaint() {
 	next := s.paintedNext[:0]
 	for _, st := range s.painted {
 		dragging := st.dragElemState != nil && (st.drag.Dragging() || st.conditionalDrag.active)
-		if st.hovered || st.click.Pressed() || dragging || st.touchHold.active {
+		if st.hovered || st.click.Pressed() || dragging || (st.hold != nil && st.hold.active) {
 			st.paintMark = s.paintGen
 			next = append(next, st)
 		}
@@ -371,24 +373,29 @@ const (
 // trackTouchHold starts a hold on a single-finger touch press and drops it
 // when the finger lifts, drifts or another handler takes the pointer.
 func (st *elemState) trackTouchHold(gtx core.C, e pointer.Event) {
-	h := &st.touchHold
 	switch e.Kind {
 	case pointer.Press:
-		if e.Source == pointer.Touch && !h.active {
-			st.holdFired = false
-			*h = touchHold{active: true, id: e.PointerID, at: e.Position, due: gtx.Now.Add(touchHoldDelay)}
-		} else if e.Source == pointer.Touch {
-			h.active = false // a second finger: a gesture, not a hold
+		if e.Source == pointer.Touch {
+			if st.hold == nil {
+				st.hold = new(touchHold)
+			}
+			h := st.hold
+			if !h.active {
+				st.holdFired = false
+				*h = touchHold{active: true, id: e.PointerID, at: e.Position, due: gtx.Now.Add(touchHoldDelay)}
+			} else {
+				h.active = false // a second finger: a gesture, not a hold
+			}
 		}
 	case pointer.Drag:
-		if h.active && e.PointerID == h.id {
+		if h := st.hold; h != nil && h.active && e.PointerID == h.id {
 			d := e.Position.Sub(h.at)
 			if slop := float32(gtx.Dp(touchHoldSlop)); d.X*d.X+d.Y*d.Y > slop*slop {
 				h.active = false
 			}
 		}
 	case pointer.Release, pointer.Cancel:
-		if e.PointerID == h.id || e.Kind == pointer.Cancel {
+		if h := st.hold; h != nil && (e.PointerID == h.id || e.Kind == pointer.Cancel) {
 			h.active = false
 		}
 	}

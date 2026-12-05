@@ -509,7 +509,7 @@ func (r *RootWidget) dispatch(gtx core.C) {
 				st.trackTouchHold(gtx, e)
 			}
 			// A finger held still stands in for the secondary button.
-			if h := &st.touchHold; h.active && st.contextButton == pointer.ButtonSecondary {
+			if h := st.hold; h != nil && h.active && st.contextButton == pointer.ButtonSecondary {
 				if gtx.Now.Before(h.due) {
 					gtx.Execute(op.InvalidateCmd{At: h.due})
 				} else {

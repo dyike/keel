@@ -20,8 +20,7 @@ import (
 // reusable without introducing a renderer or font dependency fork.
 // Complex layout, overlapping ink and translucent text use the standard label.
 func (e *engine) paintLabel(gtx layout.Context, lb material.LabelStyle) {
-	var buf [64]text.Glyph
-	params, gs, viewport, ok := shapeNumericLabel(gtx, lb, buf[:0])
+	params, gs, viewport, ok := shapeNumericLabel(gtx, lb, e.glyphBuf[:0])
 	if !ok {
 		lb.Layout(gtx)
 		return

@@ -38,6 +38,7 @@ type engine struct {
 	textAtlasActive        bool
 	atlasLabels            map[*Node]atlasLabel
 	atlasGlyphs            []text.Glyph
+	glyphBuf               [64]text.Glyph
 	anchors                map[string]image.Rectangle
 	blockInput, blockFocus bool
 	paintTextColor         optional[color.NRGBA]

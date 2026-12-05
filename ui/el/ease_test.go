@@ -23,8 +23,8 @@ func TestHoverBackgroundEases(t *testing.T) {
 		h := uitest.NewFunc(func(gtx core.C) {
 			gtx.Now = now
 			root.Layout(gtx)
-			if st := root.store.states[b.n.key]; st != nil {
-				shown = st.bgShown
+			if st := root.store.states[b.n.key]; st != nil && st.bg != nil {
+				shown = st.bg.shown
 			}
 		})
 		h.Frame()

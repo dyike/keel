@@ -1370,23 +1370,28 @@ func (e *engine) easeBackground(st *Style, state *elemState) {
 		target = st.bg.value
 	}
 	now := e.gtx.Now
-	if !state.bgInit || theme.ReducedMotion {
-		state.bgInit, state.bgShown, state.bgTo = true, target, target
+	bg := state.bg
+	if bg == nil || theme.ReducedMotion {
+		if bg == nil {
+			bg = new(bgEaseState)
+			state.bg = bg
+		}
+		bg.shown, bg.to = target, target
 		return
 	}
-	if target != state.bgTo {
-		state.bgFrom, state.bgTo, state.bgStart = state.bgShown, target, now
+	if target != bg.to {
+		bg.from, bg.to, bg.start = bg.shown, target, now
 	}
-	t := float32(now.Sub(state.bgStart)) / float32(bgEase)
+	t := float32(now.Sub(bg.start)) / float32(bgEase)
 	shown := target
 	if t < 1 {
-		shown = lerpColor(state.bgFrom, target, t)
+		shown = lerpColor(bg.from, target, t)
 		e.gtx.Execute(op.InvalidateCmd{})
 		if r := paintingRoot; r != nil {
 			r.paintDue = true
 		}
 	}
-	state.bgShown = shown
+	bg.shown = shown
 	if shown.A != 0 || st.bg.set {
 		st.bg = some(shown)
 	}
