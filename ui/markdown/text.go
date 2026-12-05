@@ -29,6 +29,7 @@ import (
 	"github.com/dyike/keel/gio/io/key"
 	"github.com/dyike/keel/gio/io/pointer"
 	"github.com/dyike/keel/gio/io/semantic"
+	"github.com/dyike/keel/gio/io/system"
 	"github.com/dyike/keel/gio/layout"
 	"github.com/dyike/keel/gio/op"
 	"github.com/dyike/keel/gio/op/clip"
@@ -62,17 +63,22 @@ type run struct {
 
 // piece is the part of a run placed on one line.
 type piece struct {
-	run      int
-	text     string
-	rect     image.Rectangle // logical box: x extent, the line's full height
-	baseline int
-	call     op.CallOp // the glyphs, drawn at rect.Min.X and the run's own baseline
-	ascent   int
-	descent  int
-	ink      [2]int   // visible glyph top and bottom relative to the baseline
-	start    int      // index of the piece's first rune in the whole text
-	runes    int      // runes shown
-	glyphs   []glyphX // for mapping between x positions and runes
+	run        int
+	text       string
+	rect       image.Rectangle // logical box: x extent, the line's full height
+	baseline   int
+	call       op.CallOp // non-text pieces (object, image, math)
+	glyphStart int       // range in richText.shapedGlyphs for cached text pieces
+	glyphEnd   int
+	firstX     fixed.Int26_6
+	gxStart    int // range in richText.glyphXs
+	gxEnd      int
+	ascent     int
+	descent    int
+	ink        [2]int   // visible glyph top and bottom relative to the baseline
+	start      int      // index of the piece's first rune in the whole text
+	runes      int      // runes shown
+	glyphs     []glyphX // for mapping between x positions and runes
 }
 
 // glyphX is one glyph cluster of a piece: where it starts, how wide, how many runes.
@@ -102,6 +108,20 @@ func (p piece) xAt(n int) int {
 	return p.rect.Dx()
 }
 
+type richLayoutCacheKey struct {
+	valid       bool
+	constraints layout.Constraints
+	metric      unit.Metric
+	locale      system.Locale
+	shaper      *text.Shaper
+	base        unit.Sp
+	lineH       float32
+	align       text.Alignment
+	inkCenter   bool
+	runsLen     int
+	textRuns    int
+}
+
 // richText lays out runs and remembers where it put them.
 type richText struct {
 	runs  []run
@@ -111,10 +131,13 @@ type richText struct {
 	// inkCenter centers each line's own ink rather than a representative
 	// body: symbols such as ☑ come from faces whose ink sits apart from
 	// letters.
-	inkCenter bool
-	pieces    []piece
-	links     map[int]*gesture.Click // by run index
-	size      image.Point
+	inkCenter    bool
+	pieces       []piece
+	shapedGlyphs []text.Glyph
+	glyphXs      []glyphX
+	cacheKey     richLayoutCacheKey
+	links        map[int]*gesture.Click // by run index
+	size         image.Point
 
 	// Selection, in rune indexes into the text of the first textRuns runs
 	// (later runs, like a streaming caret, are decoration).
@@ -156,7 +179,34 @@ func (r *richText) updateLinks(gtx layout.Context, fn func(url string)) {
 
 // Layout places and draws the runs within gtx.Constraints.Max.X.
 func (r *richText) Layout(gtx layout.Context, shaper *text.Shaper) layout.Dimensions {
+	cacheable := true
+	for i := range r.runs {
+		if r.runs[i].object != nil || r.runs[i].image != nil || r.runs[i].math != nil {
+			cacheable = false
+			break
+		}
+	}
+	key := richLayoutCacheKey{
+		valid:       cacheable,
+		constraints: gtx.Constraints,
+		metric:      gtx.Metric,
+		locale:      gtx.Locale,
+		shaper:      shaper,
+		base:        r.base,
+		lineH:       r.lineH,
+		align:       r.align,
+		inkCenter:   r.inkCenter,
+		runsLen:     len(r.runs),
+		textRuns:    r.textRuns,
+	}
+	if cacheable && r.cacheKey == key {
+		r.paint(gtx, shaper)
+		return layout.Dimensions{Size: r.size}
+	}
+
 	r.pieces = r.pieces[:0]
+	r.shapedGlyphs = r.shapedGlyphs[:0]
+	r.glyphXs = r.glyphXs[:0]
 	maxW := gtx.Constraints.Max.X
 	size := r.base
 	for _, rn := range r.runs {
@@ -299,15 +349,20 @@ func (r *richText) Layout(gtx layout.Context, shaper *text.Shaper) layout.Dimens
 				pos++
 				continue
 			}
-			res := shapeLine(gtx, shaper, rn, content, maxW-lineW, true)
+			gStart, gxStart := len(r.shapedGlyphs), len(r.glyphXs)
+			res := r.shapeLine(gtx, shaper, rn, content, maxW-lineW, true)
 			if res.runes == 0 {
+				r.shapedGlyphs = r.shapedGlyphs[:gStart]
+				r.glyphXs = r.glyphXs[:gxStart]
 				if lineW > 0 {
 					flush() // nothing fits after what is on the line: next line
 					continue
 				}
 				// Nothing fits even on an empty line: place the first word anyway.
-				res = shapeLine(gtx, shaper, rn, content, maxW, false)
+				res = r.shapeLine(gtx, shaper, rn, content, maxW, false)
 				if res.runes == 0 {
+					r.shapedGlyphs = r.shapedGlyphs[:gStart]
+					r.glyphXs = r.glyphXs[:gxStart]
 					break
 				}
 			}
@@ -322,8 +377,12 @@ func (r *richText) Layout(gtx layout.Context, shaper *text.Shaper) layout.Dimens
 			if shown != "" {
 				count := utf8.RuneCountInString(shown)
 				line = append(line, piece{run: i, text: shown, rect: image.Rect(lineW, 0, lineW+res.width, 0),
-					call: res.call, ascent: res.ascent + gtx.Sp(rn.rise), descent: max(0, res.descent-gtx.Sp(rn.rise)), ink: [2]int{-res.inkAscent, res.inkDescent}, start: pos, runes: count, glyphs: res.glyphs})
+					glyphStart: res.glyphStart, glyphEnd: res.glyphEnd, firstX: res.firstX, gxStart: res.gxStart, gxEnd: res.gxEnd,
+					ascent: res.ascent + gtx.Sp(rn.rise), descent: max(0, res.descent-gtx.Sp(rn.rise)), ink: [2]int{-res.inkAscent, res.inkDescent}, start: pos, runes: count})
 				lineW += res.width
+			} else {
+				r.shapedGlyphs = r.shapedGlyphs[:gStart]
+				r.glyphXs = r.glyphXs[:gxStart]
 			}
 			pos += utf8.RuneCountInString(content[:n])
 			content = content[n:]
@@ -335,13 +394,19 @@ func (r *richText) Layout(gtx layout.Context, shaper *text.Shaper) layout.Dimens
 	if len(line) > 0 {
 		flush()
 	}
+	for i := range r.pieces {
+		if p := &r.pieces[i]; p.gxEnd > p.gxStart {
+			p.glyphs = r.glyphXs[p.gxStart:p.gxEnd]
+		}
+	}
 
 	r.size = gtx.Constraints.Constrain(image.Pt(width, y))
-	r.paint(gtx)
+	r.cacheKey = key
+	r.paint(gtx, shaper)
 	return layout.Dimensions{Size: r.size}
 }
 
-func (r *richText) paint(gtx layout.Context) {
+func (r *richText) paint(gtx layout.Context, shaper *text.Shaper) {
 	ops := gtx.Ops
 	// Backgrounds first, under the glyphs.
 	for _, p := range r.pieces {
@@ -365,7 +430,11 @@ func (r *richText) paint(gtx layout.Context) {
 		r.paintFadedPiece(gtx, p, func() {
 			stk := op.Offset(image.Pt(p.rect.Min.X, p.baseline-p.ascent)).Push(ops)
 			paint.ColorOp{Color: rn.color}.Add(ops)
-			p.call.Add(ops)
+			if p.glyphEnd > p.glyphStart {
+				paintGlyphRuns(ops, shaper, r.shapedGlyphs[p.glyphStart:p.glyphEnd], p.firstX, rn.color)
+			} else {
+				p.call.Add(ops)
+			}
 			stk.Pop()
 			em := gtx.Sp(rn.size)
 			thick := max(1, em/14)
@@ -406,25 +475,32 @@ func (r *richText) paint(gtx layout.Context) {
 	}
 }
 
+func paintGlyphRuns(ops *op.Ops, shaper *text.Shaper, glyphs []text.Glyph, firstX fixed.Int26_6, col color.NRGBA) {
+	for i := 0; i < len(glyphs); i += 32 {
+		batch := glyphs[i:min(i+32, len(glyphs))]
+		theme.PaintGlyphs(ops, shaper, batch, col, f32.Pt(float32((batch[0].X-firstX).Floor()), float32(batch[0].Y)))
+	}
+}
+
 type lineResult struct {
-	call                  op.CallOp
+	glyphStart, glyphEnd  int
+	gxStart, gxEnd        int
+	firstX                fixed.Int26_6
 	width                 int
 	inkAscent, inkDescent int // visible glyph bounds relative to the baseline
 	ascent, descent       int // baseline below the piece's top; extent below the baseline
 	runes                 int
 	newline               bool // ended at a hard line break
-	glyphs                []glyphX
 }
 
 // shapeLine shapes as much of content as fits on one line of width maxW. With
 // truncate false it wraps instead and keeps the first line, to place a word
 // that is wider than the line.
-func shapeLine(gtx layout.Context, shaper *text.Shaper, rn run, content string, maxW int, truncate bool) lineResult {
+func (r *richText) shapeLine(gtx layout.Context, shaper *text.Shaper, rn run, content string, maxW int, truncate bool) lineResult {
 	maxLines := 1
 	if !truncate {
 		maxLines = 0
 	}
-	m := op.Record(gtx.Ops)
 	shaper.LayoutString(text.Parameters{
 		Font:       rn.font,
 		PxPerEm:    fixed.I(gtx.Sp(rn.size)),
@@ -434,34 +510,27 @@ func shapeLine(gtx layout.Context, shaper *text.Shaper, rn run, content string, 
 		Locale:     gtx.Locale,
 		WrapPolicy: text.WrapHeuristically,
 	}, content)
-	var res lineResult
-	var glyphs [32]text.Glyph
-	buf := glyphs[:0]
+	res := lineResult{
+		glyphStart: len(r.shapedGlyphs),
+		gxStart:    len(r.glyphXs),
+	}
 	first := true
 	var firstX fixed.Int26_6
 	var lineY int32
-	flushGlyphs := func() {
-		if len(buf) == 0 {
-			return
-		}
-		// Shape draws relative to the batch's first glyph: its pen position
-		// and baseline. Place that from the line start and the piece's top.
-		theme.PaintGlyphs(gtx.Ops, shaper, buf, rn.color, f32.Pt(float32((buf[0].X-firstX).Floor()), float32(buf[0].Y)))
-		buf = buf[:0]
-	}
 	for g, ok := shaper.NextGlyph(); ok; g, ok = shaper.NextGlyph() {
 		if g.Flags&text.FlagTruncator != 0 {
 			continue // marks where the line was cut; not text
 		}
 		if first {
 			first, firstX, lineY = false, g.X, g.Y
+			res.firstX = firstX
 			res.ascent = int(g.Y)
 		}
 		if g.Y != lineY {
 			break // the second line of a wrapped layout
 		}
 		res.runes += int(g.Runes)
-		res.glyphs = append(res.glyphs, glyphX{x: (g.X - firstX).Floor(), adv: g.Advance.Ceil(), runes: int(g.Runes)})
+		r.glyphXs = append(r.glyphXs, glyphX{x: (g.X - firstX).Floor(), adv: g.Advance.Ceil(), runes: int(g.Runes)})
 		res.descent = max(res.descent, g.Descent.Ceil())
 		res.inkAscent = max(res.inkAscent, -g.Bounds.Min.Y.Floor())
 		res.inkDescent = max(res.inkDescent, g.Bounds.Max.Y.Ceil())
@@ -469,13 +538,10 @@ func shapeLine(gtx layout.Context, shaper *text.Shaper, rn run, content string, 
 		if g.Flags&text.FlagParagraphBreak != 0 {
 			res.newline = true
 		}
-		buf = append(buf, g)
-		if cap(buf) == len(buf) {
-			flushGlyphs()
-		}
+		r.shapedGlyphs = append(r.shapedGlyphs, g)
 	}
-	flushGlyphs()
-	res.call = m.Stop()
+	res.glyphEnd = len(r.shapedGlyphs)
+	res.gxEnd = len(r.glyphXs)
 	return res
 }
 

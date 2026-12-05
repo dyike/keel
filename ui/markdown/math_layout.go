@@ -178,7 +178,8 @@ func layoutMath(gtx layout.Context, shaper *text.Shaper, n *mathExpr, rn run, di
 		if n.kind == "large" && display {
 			rn.size *= 1.5
 		}
-		res := shapeLine(gtx, shaper, rn, n.value, codeWidth, false)
+		var rt richText
+		res := rt.shapeLine(gtx, shaper, rn, n.value, codeWidth, false)
 		pad := 0
 		if n.kind == "operator" {
 			pad = gap
@@ -187,7 +188,7 @@ func layoutMath(gtx layout.Context, shaper *text.Shaper, n *mathExpr, rn run, di
 		// Math geometry uses the actual ink so scripts stay next to the base.
 		m := op.Record(gtx.Ops)
 		off := op.Offset(image.Pt(0, res.inkAscent-res.ascent)).Push(gtx.Ops)
-		res.call.Add(gtx.Ops)
+		paintGlyphRuns(gtx.Ops, shaper, rt.shapedGlyphs[res.glyphStart:res.glyphEnd], res.firstX, rn.color)
 		off.Pop()
 		b := mathBox{res.width, res.inkAscent, res.inkDescent, m.Stop()}
 		if pad > 0 {
