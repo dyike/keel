@@ -185,16 +185,19 @@ type RootWidget struct {
 	reload map[string]reloadEntry
 
 	// retained is the last full frame, for paint-only frames (repaint.go);
-	// renderTime is set while rendering when the frame depends on time.
-	retained   retainedFrame
-	renderTime bool
+	// renderTime, renderQueries and renderScrollState record render-time reads.
+	retained          retainedFrame
+	renderTime        bool
+	renderQueries     bool
+	renderScrollState bool
 	// repaints counts paint-only frames, for tests.
 	repaints int
 	// retainFrames enables paint-only frames; ambientDue is the next tick
 	// AmbientPhase requested while painting.
 	retainFrames bool
 	ambientDue   time.Time
-	motionDue    bool // paint-time pose animation requests the next display frame
+	motionDue    bool // paint-time pose/layout animation requests the next display frame
+	paintDue     bool // paint-time hover ease or scroll fling requests a paint-only frame
 
 	pointerDispatch  bool
 	focusFromPointer bool
@@ -277,8 +280,16 @@ func (r *RootWidget) layoutViewport(gtx core.C, visible image.Rectangle, origin 
 	if r.canRepaint(gtx, visible, origin, parents) {
 		return r.repaint(gtx, visible)
 	}
+	dispatched := false
+	if d, ok, didDispatch := r.tryRetainedInput(gtx, visible, origin, parents); ok {
+		return d
+	} else {
+		dispatched = didDispatch
+	}
 	quiet := gtx.Enabled() && !gtx.Source.Pending()
 	r.renderTime = false
+	r.renderQueries = false
+	r.renderScrollState = false
 	// A missing input source can mean measurement or a disabled parent.
 	// Both render real state without advancing its lifecycle.
 	live := gtx.Enabled()
@@ -314,10 +325,12 @@ func (r *RootWidget) layoutViewport(gtx core.C, visible image.Rectangle, origin 
 	r.prepareKeys(tree, nil, false)
 	r.mainTree = tree
 	r.prepareLayers(&cx)
-	r.callbacks = false
-	r.requestedFocus = nil
+	if !dispatched {
+		r.callbacks = false
+		r.requestedFocus = nil
+	}
 	cx.resetInteractionQueries()
-	if live {
+	if live && !dispatched {
 		r.dispatchLayers(&cx)
 		r.dispatchHover(gtx)
 		cx.resetInteractionQueries()
@@ -327,30 +340,36 @@ func (r *RootWidget) layoutViewport(gtx core.C, visible image.Rectangle, origin 
 		r.dispatch(gtx)
 		flushClipboard(gtx)
 	}
-	if r.callbacks {
+	rerendered := false
+	if r.callbacks && !dispatched {
+		rerendered = true
 		r.beginTimers()
 		tree = r.renderTree(&cx)
 		cx.prepareActionBindings(tree)
 	}
 
 	cx.prepareScopedActions()
-	for _, s := range cx.shortcuts {
-		for {
-			ev, ok := gtx.Event(key.Filter{Name: s.name, Required: s.mods})
-			if !ok {
-				break
-			}
-			if k, ok := ev.(key.Event); ok && k.State == key.Press {
-				r.keyboardModality = true
-				core.Call(gtx, s.fn)
+	if !dispatched {
+		for _, s := range cx.shortcuts {
+			for {
+				ev, ok := gtx.Event(key.Filter{Name: s.name, Required: s.mods})
+				if !ok {
+					break
+				}
+				if k, ok := ev.(key.Event); ok && k.State == key.Press {
+					r.keyboardModality = true
+					core.Call(gtx, s.fn)
+				}
 			}
 		}
 	}
 
-	st.assignKeys(tree, 1)
-	r.prepareKeys(tree, nil, false)
-	r.mainTree = tree
-	r.prepareLayers(&cx)
+	if rerendered {
+		st.assignKeys(tree, 1)
+		r.prepareKeys(tree, nil, false)
+		r.mainTree = tree
+		r.prepareLayers(&cx)
+	}
 	priorFocus := r.focusedTag()
 	if priorFocus == nil && len(cx.layers) > 0 {
 		priorFocus = r.focusedNestedTag()
@@ -401,12 +420,18 @@ func (r *RootWidget) layoutViewport(gtx core.C, visible image.Rectangle, origin 
 	priorPainting := paintingRoot
 	paintingRoot = r
 	defer func() { paintingRoot = priorPainting }()
+	if live {
+		st.beginPaint()
+	}
 	e.paint(tree)
 	e.paintFlights(visible.Intersect(image.Rectangle{Max: max}), nil)
 	e.textAtlasActive = false
 	area.Pop()
 	e.blockInput, e.blockFocus = false, false
 	r.paintLayers(&cx, base, priorFocus)
+	if live {
+		st.endPaint()
+	}
 	r.finishTimers()
 	if live {
 		flushClipboard(gtx) // from shortcuts and widget callbacks during this frame

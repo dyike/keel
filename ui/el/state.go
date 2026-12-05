@@ -1,10 +1,8 @@
 package el
 
 import (
-	"hash/fnv"
 	"image"
 	"image/color"
-	"strconv"
 	"time"
 
 	"github.com/dyike/keel/gio/f32"
@@ -22,20 +20,55 @@ import (
 // root, where each step is the element's ID or else its index among siblings.
 type stateKey uint64
 
+const (
+	fnvOffset64 = 14695981039346656037
+	fnvPrime64  = 1099511628211
+)
+
 func childKey(parent stateKey, id string, index int) stateKey {
-	h := fnv.New64a()
-	var b [20]byte // also holds any signed 64-bit decimal sibling index
-	for i := range b[:8] {
-		b[i] = byte(parent >> (8 * i))
-	}
-	h.Write(b[:8])
+	h := uint64(fnvOffset64)
+	p := uint64(parent)
+	h = (h ^ (p & 0xff)) * fnvPrime64
+	h = (h ^ ((p >> 8) & 0xff)) * fnvPrime64
+	h = (h ^ ((p >> 16) & 0xff)) * fnvPrime64
+	h = (h ^ ((p >> 24) & 0xff)) * fnvPrime64
+	h = (h ^ ((p >> 32) & 0xff)) * fnvPrime64
+	h = (h ^ ((p >> 40) & 0xff)) * fnvPrime64
+	h = (h ^ ((p >> 48) & 0xff)) * fnvPrime64
+	h = (h ^ ((p >> 56) & 0xff)) * fnvPrime64
 	if id != "" {
-		h.Write([]byte("#"))
-		h.Write([]byte(id))
+		h = (h ^ '#') * fnvPrime64
+		for i := 0; i < len(id); i++ {
+			h = (h ^ uint64(id[i])) * fnvPrime64
+		}
 	} else {
-		h.Write(strconv.AppendInt(b[:0], int64(index), 10))
+		// Match strconv.AppendInt(index, 10) byte-for-byte without allocating.
+		var buf [20]byte
+		pos := len(buf)
+		neg := index < 0
+		u := uint64(index)
+		if neg {
+			u = uint64(-index)
+		}
+		if u == 0 {
+			pos--
+			buf[pos] = '0'
+		} else {
+			for u > 0 {
+				pos--
+				buf[pos] = byte('0' + u%10)
+				u /= 10
+			}
+		}
+		if neg {
+			pos--
+			buf[pos] = '-'
+		}
+		for i := pos; i < len(buf); i++ {
+			h = (h ^ uint64(buf[i])) * fnvPrime64
+		}
 	}
-	return stateKey(h.Sum64())
+	return stateKey(h)
 }
 
 // elemState is what an element keeps between frames.
@@ -67,6 +100,7 @@ type elemState struct {
 
 	enabledFrame uint64 // last live, visible, enabled paint
 	frame        uint64 // last frame the element was painted in
+	paintMark    uint64 // dedup mark for store.painted
 
 	click           gesture.Click
 	onClick         func()
@@ -168,6 +202,38 @@ type store struct {
 	// an editor that gains focus right after one was clicked into.
 	pressFrame uint64
 	pressed    bool
+
+	// painted holds states that were visibly painted on the most recent live
+	// frame (plus any still-hovered/pressed/dragging states), so pointer/hover
+	// dispatch scales with visible interactive nodes instead of total states.
+	painted     []*elemState
+	paintedNext []*elemState
+	paintGen    uint64
+	lastFocused event.Tag
+}
+
+func (s *store) beginPaint() {
+	s.paintGen++
+	next := s.paintedNext[:0]
+	for _, st := range s.painted {
+		if st.hovered || st.click.Pressed() || st.drag.Dragging() || st.conditionalDrag.active || st.touchHold.active {
+			st.paintMark = s.paintGen
+			next = append(next, st)
+		}
+	}
+	s.paintedNext = next
+}
+
+func (s *store) notePainted(st *elemState) {
+	if st == nil || st.paintMark == s.paintGen {
+		return
+	}
+	st.paintMark = s.paintGen
+	s.paintedNext = append(s.paintedNext, st)
+}
+
+func (s *store) endPaint() {
+	s.painted, s.paintedNext = s.paintedNext, s.painted[:0]
 }
 
 // recentPress reports whether a pointer press arrived in the last two

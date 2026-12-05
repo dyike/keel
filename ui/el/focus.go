@@ -80,6 +80,7 @@ func (cx *Context) FocusWithin(id string) bool {
 	if id == "" {
 		return false
 	}
+	cx.root.renderQueries = true
 	cx.prepareInteractionNodes()
 	return cx.queryNodes[id].focused
 }
@@ -91,6 +92,7 @@ func (cx *Context) FocusVisibleWithin(id string) bool {
 	if id == "" {
 		return false
 	}
+	cx.root.renderQueries = true
 	cx.prepareInteractionNodes()
 	return cx.queryNodes[id].visible
 }
@@ -114,6 +116,7 @@ func (cx *Context) Focused(id string) bool {
 	if id == "" {
 		return false
 	}
+	cx.root.renderQueries = true
 	for _, st := range cx.root.store.states {
 		if st.id == id && !st.disabled && (cx.root.source.Focused(st) || (st.editor != nil && cx.root.source.Focused(st.editor))) {
 			return true
@@ -131,6 +134,7 @@ func (cx *Context) FocusVisible(id string) bool {
 	if id == "" {
 		return false
 	}
+	cx.root.renderQueries = true
 	cx.prepareInteractionQueries()
 	for _, st := range cx.queryFocus[id] {
 		if !st.disabled && (!st.pointerFocus && cx.root.source.Focused(st) || st.inputRing && (st.editor != nil && cx.root.source.Focused(st.editor))) {

@@ -4,6 +4,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"sort"
 	"strings"
 	"time"
 	"unicode"
@@ -301,6 +302,7 @@ func (e *engine) paintContent(n *Node) {
 	}
 	if state != nil && gtx.Enabled() {
 		state.enabledFrame = e.store.frame
+		e.store.notePainted(state)
 	}
 	if state != nil && n.interactive() && !n.effectiveDisabled && !e.blockInput {
 		if n.hover != nil && state.click.Hovered() {
@@ -1055,6 +1057,9 @@ func (e *engine) paintScroll(n *Node, st *elemState, inner image.Rectangle) {
 		// Render-time scroll readers also depend on viewport/content dimensions.
 		// Schedule only a changed observed range, never a resident polling frame.
 		gtx.Execute(op.InvalidateCmd{})
+		if r := paintingRoot; r != nil && !r.renderScrollState && st.scrollObservedFrame != e.store.frame {
+			r.paintDue = true
+		}
 	}
 
 	if st.scrollX != previousX || st.scrollY != previousY || st.scrollbarX.active || st.scrollbarY.active {
@@ -1110,6 +1115,22 @@ func (e *engine) paintScroll(n *Node, st *elemState, inner image.Rectangle) {
 // Clipping affects both pixels and pointer/semantic operations.
 func (e *engine) paintChildren(n *Node) {
 	if e.horizontalView == nil {
+		if n.monotonicY && !loop.Accessibility() {
+			visMinY := e.visible.Min.Y - e.origin.Y
+			visMaxY := e.visible.Max.Y - e.origin.Y
+			start := sort.Search(len(n.children), func(i int) bool {
+				c := n.children[i].node()
+				return c.pos.Y+c.size.Y > visMinY
+			})
+			for i := start; i < len(n.children); i++ {
+				c := n.children[i].node()
+				if c.pos.Y >= visMaxY {
+					break
+				}
+				e.paint(c)
+			}
+			return
+		}
 		for _, c := range n.children {
 			e.paint(c.node())
 		}
@@ -1333,6 +1354,9 @@ func (e *engine) easeBackground(st *Style, state *elemState) {
 	if t < 1 {
 		shown = lerpColor(state.bgFrom, target, t)
 		e.gtx.Execute(op.InvalidateCmd{})
+		if r := paintingRoot; r != nil {
+			r.paintDue = true
+		}
 	}
 	state.bgShown = shown
 	if shown.A != 0 || st.bg.set {

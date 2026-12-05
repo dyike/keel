@@ -169,6 +169,7 @@ func (cx *Context) Hovered(id string) bool {
 	if id == "" {
 		return false
 	}
+	cx.root.renderQueries = true
 	cx.prepareInteractionQueries()
 	for _, st := range cx.queryHover[id] {
 		if st.hovered && !st.disabled && !st.blocked {
@@ -607,14 +608,35 @@ func (r *RootWidget) hasFocusID(n *Node, id string) bool {
 	return false
 }
 func (r *RootWidget) focusedTag() event.Tag {
-	for _, s := range r.store.states {
+	if r.store.lastFocused != nil && r.e.gtx.Focused(r.store.lastFocused) {
+		return r.store.lastFocused
+	}
+	check := func(s *elemState) event.Tag {
 		if r.e.gtx.Focused(s) {
+			r.store.lastFocused = s
 			return s
 		}
 		if s.editor != nil && r.e.gtx.Focused(s.editor) {
+			r.store.lastFocused = s.editor
 			return s.editor
 		}
+		return nil
 	}
+	if r.store.paintGen > 0 {
+		for _, s := range r.store.painted {
+			if tag := check(s); tag != nil {
+				return tag
+			}
+		}
+		r.store.lastFocused = nil
+		return nil
+	}
+	for _, s := range r.store.states {
+		if tag := check(s); tag != nil {
+			return tag
+		}
+	}
+	r.store.lastFocused = nil
 	return nil
 }
 
@@ -720,10 +742,10 @@ func (r *RootWidget) focusFirstDefault(n *Node) bool {
 }
 
 func (r *RootWidget) dispatchHover(gtx core.C) {
-	for _, st := range r.store.states {
+	visit := func(st *elemState) {
 		if st.disabled || st.blocked {
 			st.hovered = false
-			continue
+			return
 		}
 		for {
 			kinds := pointer.Enter | pointer.Leave
@@ -745,9 +767,20 @@ func (r *RootWidget) dispatchHover(gtx core.C) {
 			hovered := pe.Kind != pointer.Leave
 			if st.hovered != hovered {
 				st.hovered = hovered
-				r.callbacks = true
+				if r.renderQueries {
+					r.callbacks = true
+				}
 				gtx.Execute(op.InvalidateCmd{})
 			}
 		}
+	}
+	if r.store.paintGen > 0 {
+		for _, st := range r.store.painted {
+			visit(st)
+		}
+		return
+	}
+	for _, st := range r.store.states {
+		visit(st)
 	}
 }

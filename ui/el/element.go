@@ -86,9 +86,10 @@ type Node struct {
 
 	// Set on subtrees returned by Context.Cache: they are reused across
 	// frames, so a layout with the same inputs can reuse the last result.
-	cached bool
-	memo   *layoutMemo // allocated only for Context.Cache subtrees
-	reused bool        // this frame's layout came from memo: skip placing children
+	cached     bool
+	monotonicY bool        // column children have non-decreasing Y bounds for binary-search culling
+	memo       *layoutMemo // allocated only for Context.Cache subtrees
+	reused     bool        // this frame's layout came from memo: skip placing children
 }
 
 type layoutMemo struct {

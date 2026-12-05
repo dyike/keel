@@ -571,6 +571,25 @@ func (e *engine) place(n *Node) {
 			e.place(cn)
 		}
 	}
+	n.monotonicY = false
+	if !s.row && !s.wrap && s.grid == 0 && len(n.children) >= 32 {
+		mono := true
+		prevY, prevBottom := -inf, -inf
+		for _, ch := range n.children {
+			c := ch.node()
+			if c.style.hidden || c.style.absolute || c.sharedSubtree || c.hasVisualMotion() || c.layoutMotion != nil || c.style.shadow != nil || c.contentOverflow != nil {
+				mono = false
+				break
+			}
+			bottom := c.pos.Y + c.size.Y
+			if c.pos.Y < prevY || bottom < prevBottom {
+				mono = false
+				break
+			}
+			prevY, prevBottom = c.pos.Y, bottom
+		}
+		n.monotonicY = mono
+	}
 }
 
 // measureGtx is a context for measuring: its ops are thrown away and its input

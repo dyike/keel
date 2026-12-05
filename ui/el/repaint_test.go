@@ -80,15 +80,18 @@ func TestPaintOnlyFramesRepaintRetainedTree(t *testing.T) {
 
 	now = now.Add(tick)
 	h.Move(30, 30)
-	expect("frame with input", 4, 3)
+	expect("pointer move without callback repaints retained tree", 3, 4)
+	now = now.Add(tick)
+	h.Click(30, 30)
+	expect("click callback renders in full", 4, 4)
 	step(tick)
-	expect("frame after input", 5, 3)
+	expect("frame after input", 5, 4)
 	step(tick)
-	expect("quiet tick", 5, 4)
+	expect("quiet tick", 5, 5)
 
 	loop.Changed()
 	step(tick)
-	expect("after a window change", 6, 4)
+	expect("after a window change", 6, 5)
 }
 
 // hasText reports whether a text node under n shows s.

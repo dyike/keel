@@ -58,6 +58,7 @@ func (cx *Context) ScrollBy(dy int) int {
 // height of the ScrollY element with id as last painted; all zero before its
 // first frame. Virtual lists use it to build only the rows that show.
 func (cx *Context) ScrollState(id string) (offset, viewport, content float32) {
+	cx.root.renderScrollState = true
 	st := cx.scrollElem(id)
 	if st == nil {
 		return 0, 0, 0
@@ -105,6 +106,7 @@ func (cx *Context) scrollElem(id string) *elemState {
 
 // ScrollStateX is ScrollState for the horizontal axis; values are in dp.
 func (cx *Context) ScrollStateX(id string) (offset, viewport, content float32) {
+	cx.root.renderScrollState = true
 	st := cx.scrollElem(id)
 	if st == nil {
 		return
