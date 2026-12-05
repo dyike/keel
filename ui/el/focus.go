@@ -267,7 +267,7 @@ func (r *RootWidget) applyFocus(gtx core.C, n *Node) {
 					st.inputRing, st.inputSource = !r.focusFromPointer, true
 					gtx.Execute(key.FocusCmd{Tag: st.editor})
 				} else {
-					st.pointerFocus = r.focusFromPointer
+					st.pointerFocus = r.focusFromPointer || !r.keyboardModality
 					gtx.Execute(key.FocusCmd{Tag: st})
 				}
 				return true

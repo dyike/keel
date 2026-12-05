@@ -719,7 +719,7 @@ func (r *RootWidget) focusFirst(n *Node) bool {
 		if len(targets) == 0 {
 			return false
 		}
-		targets[0].state.focusFrom(false)
+		targets[0].state.focusFrom(!r.keyboardModality)
 		r.e.gtx.Execute(key.FocusCmd{Tag: targets[0].tag})
 		return true
 	}
@@ -729,10 +729,12 @@ func (r *RootWidget) focusFirst(n *Node) bool {
 func (r *RootWidget) focusFirstDefault(n *Node) bool {
 	if s := r.store.of(n); s != nil && s.keyFrame == r.store.frame && !s.disabled && !s.blocked {
 		if n.input != nil {
+			s.focusFrom(!r.keyboardModality)
 			r.e.gtx.Execute(key.FocusCmd{Tag: s.editor})
 			return true
 		}
 		if n.isFocusable() {
+			s.focusFrom(!r.keyboardModality)
 			r.e.gtx.Execute(key.FocusCmd{Tag: s})
 			return true
 		}
