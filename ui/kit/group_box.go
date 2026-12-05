@@ -12,6 +12,7 @@ const (
 	GroupBoxNormal
 	GroupBoxFill
 	GroupBoxOutline
+	GroupBoxRecessed // borderless soft recessed surface with 1px inner dividers
 )
 
 // GroupBoxView visually and semantically groups views under a title.
@@ -38,7 +39,7 @@ func (v *GroupBoxView) SetChildren(children ...el.View) {
 
 // Variant changes the body surface; the title, description and footer stay outside.
 func (v *GroupBoxView) Variant(variant GroupBoxVariant) *GroupBoxView {
-	if variant <= GroupBoxOutline {
+	if variant <= GroupBoxRecessed {
 		v.variant = variant
 	}
 	return v
@@ -74,14 +75,21 @@ func (v *GroupBoxView) Render(cx *el.Context) el.Element {
 		content.Bg(theme.Subtle)
 	case GroupBoxOutline:
 		content.Border(1, theme.Border)
+	case GroupBoxRecessed:
+		content.Bg(theme.Subtle).Px(theme.SpaceLg).Py(theme.SpaceXs).Gap(0)
 	}
 	if v.contentStyle != nil {
 		v.contentStyle(content)
 	}
 	content.ID("content")
+	rendered := 0
 	for _, child := range v.children {
 		if child != nil {
+			if v.variant == GroupBoxRecessed && rendered > 0 {
+				content.Child(el.Div().H(el.Dp(1)).Bg(theme.Border))
+			}
 			content.Child(child.Render(cx))
+			rendered++
 		}
 	}
 	box.Child(content)

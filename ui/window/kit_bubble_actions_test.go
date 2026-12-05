@@ -14,6 +14,9 @@ import (
 func TestBubbleReactionActionCorners(t *testing.T) {
 	old := theme.Current()
 	defer core.Update(func() { theme.Apply(old) })
+	oldMotion := theme.ReducedMotion
+	theme.SetReducedMotion(true) // colors switch immediately instead of fading across themes
+	defer theme.SetReducedMotion(oldMotion)
 	button := kit.Button("Action", func() {}).Size(32)
 	v := kit.Bubble(el.ViewFunc(func(*el.Context) el.Element { return el.Text("A sufficiently wide message surface") })).ReactionActions(button).
 		PartStyle(kit.BubblePartReactions, func(e *el.DivEl) { e.Name("Reactions").Role("group") })

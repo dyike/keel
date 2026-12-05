@@ -236,7 +236,7 @@ func (v *DialogView) Render(cx *el.Context) el.Element {
 		}
 		header.Child(el.Text(v.title).TextSize(theme.TextLg).Bold().Grow())
 		if v.closeButton {
-			header.Child(Button("", v.close).ID(id + "/close").Name(locale.Current().Close).Icon(IconClose).Variant(ButtonGhost).Size(28).Render(cx))
+			header.Child(Button("", v.close).ID(id + "/close").Name(locale.Current().Close).Icon(IconClose).Variant(ButtonGhost).Size(28).TabIndex(1).Render(cx))
 		}
 		panel.Child(header)
 	}

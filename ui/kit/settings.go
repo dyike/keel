@@ -61,6 +61,7 @@ type SettingsView struct {
 	size            SettingsSize
 	groupNavigation bool
 	searchInSidebar bool
+	hideSearch      bool
 	hidePageHeading bool
 	availableWidth  float32
 	groupTargets    map[string]settingsGroupTarget
@@ -121,8 +122,18 @@ func cloneSettingItems(items []SettingItem) []SettingItem {
 
 // GroupVariant sets the default group surface.
 func (v *SettingsView) GroupVariant(variant GroupBoxVariant) *SettingsView {
-	if variant <= GroupBoxOutline {
+	if variant <= GroupBoxRecessed {
 		v.variant = variant
+	}
+	return v
+}
+
+// Searchable controls whether the settings search input is shown (enabled by default).
+// Disabling search also clears any active query.
+func (v *SettingsView) Searchable(on bool) *SettingsView {
+	v.hideSearch = !on
+	if v.hideSearch {
+		v.query = ""
 	}
 	return v
 }
@@ -324,7 +335,7 @@ func (v *SettingsView) Render(cx *el.Context) el.Element {
 			content.Pt(20).Px(24)
 		}
 	}
-	if !v.searchInSidebar {
+	if !v.searchInSidebar && !v.hideSearch {
 		content.Child(search)
 	}
 	var pendingElement el.Element
@@ -448,14 +459,14 @@ func (v *SettingsView) Render(cx *el.Context) el.Element {
 			}
 		}
 		compact := el.Div().Grow().HFull().Items(el.Stretch)
-		if v.searchInSidebar {
+		if v.searchInSidebar && !v.hideSearch {
 			search.Mb(0).H(el.Dp(32)).W(el.Dp(220)).MaxW(el.Full).Bg(theme.Subtle).Rounded(8)
 			compact.Child(el.Div().H(el.Dp(56)).NoShrink().Row().Items(el.Center).Gap(16).Pl(24).Pr(56).Child(el.Text("Settings").TextSize(20).Medium(), el.Div().Grow().W(el.Dp(0)).Items(el.End).Child(search)))
 		}
 		return compact.Child(links, el.Div().H(el.Dp(1)).Bg(theme.Border).NoShrink(), body.(*el.DivEl).WFull().H(el.Dp(0)))
 	}
 	navigation := v.nav.Render(cx)
-	if v.searchInSidebar {
+	if v.searchInSidebar && !v.hideSearch {
 		search.Bg(theme.Subtle).Rounded(8).H(el.Dp(36)).Mb(0)
 		navigation = el.Div().W(el.Dp(210)).NoShrink().HFull().Items(el.Stretch).Child(el.Div().P(14).NoShrink().Child(search), el.Div().Grow().H(el.Dp(0)).Items(el.Stretch).Child(navigation.(*el.DivEl).HFull()))
 	}

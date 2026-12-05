@@ -28,6 +28,8 @@ type InputView struct {
 	minRows, maxRows               int
 	filter                         string
 	prefix, suffix                 el.View
+	suffixAlign                    el.Align
+	suffixAlignSet                 bool
 	onChange, onSubmit             func(string)
 }
 
@@ -50,8 +52,15 @@ func (v *InputView) MaxLength(n int) *InputView {
 	}
 	return v
 }
-func (v *InputView) Prefix(p el.View) *InputView         { v.prefix = p; return v }
-func (v *InputView) Suffix(s el.View) *InputView         { v.suffix = s; return v }
+func (v *InputView) Prefix(p el.View) *InputView { v.prefix = p; return v }
+func (v *InputView) Suffix(s el.View) *InputView { v.suffix = s; return v }
+
+// SuffixAlign overrides cross-axis alignment for the Suffix view (e.g. el.End
+// to anchor a send button to the bottom-right of a growing TextArea).
+func (v *InputView) SuffixAlign(a el.Align) *InputView {
+	v.suffixAlign, v.suffixAlignSet = a, true
+	return v
+}
 func (v *InputView) OnChange(fn func(string)) *InputView { v.onChange = fn; return v }
 func (v *InputView) OnSubmit(fn func(string)) *InputView { v.onSubmit = fn; return v }
 func (v *InputView) Value() string                       { return v.value }
@@ -175,7 +184,11 @@ func (v *InputView) render(cx *el.Context, chrome bool) el.Element {
 			}).Child(Icon(IconClose).Size(14).Color(theme.Muted).Render(cx)))
 	}
 	if v.suffix != nil {
-		box.Child(el.Div().TextColor(theme.Muted).Child(v.suffix.Render(cx)))
+		suf := el.Div().TextColor(theme.Muted).Child(v.suffix.Render(cx))
+		if v.suffixAlignSet {
+			suf.Self(v.suffixAlign)
+		}
+		box.Child(suf)
 	}
 	v.applySize(text, box)
 	v.renderContextMenu(cx, text)

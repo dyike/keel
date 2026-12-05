@@ -4,6 +4,7 @@ import (
 	"image/color"
 	"math"
 
+	"github.com/dyike/keel/ui/core"
 	"github.com/dyike/keel/ui/el"
 	"github.com/dyike/keel/ui/theme"
 )
@@ -85,6 +86,9 @@ type ButtonView struct {
 	glassTint         color.NRGBA
 	glassSpec         [2]float32
 	hasGlassSpec      bool
+	restWidth         float32
+	tabStop           *bool
+	tabIndex          *int
 }
 
 func Button(text string, onClick func()) *ButtonView {
@@ -103,6 +107,12 @@ func (v *ButtonView) GlassTint(c color.NRGBA) *ButtonView {
 	v.glassTint = c
 	return v
 }
+
+// TabStop controls whether sequential Tab navigation visits this button.
+func (v *ButtonView) TabStop(on bool) *ButtonView { v.tabStop = &on; return v }
+
+// TabIndex sets the button's position in Tab order (default 0).
+func (v *ButtonView) TabIndex(index int) *ButtonView { v.tabIndex = &index; return v }
 
 // Outline uses colored text on a transparent background, with no border.
 func (v *ButtonView) Outline(on bool) *ButtonView { v.outline = on; return v }
@@ -269,6 +279,20 @@ func (v *ButtonView) renderCorners(cx *el.Context, corners [4]float32) *el.DivEl
 	}
 	styles := resolveButtonStyles(appearance, gradient)
 	box := el.Div().ID(v.id).Role("button").Name(name).MinH(el.Dp(v.height)).MaxW(el.Full).Px(padding).Row().Gap(theme.SpaceSm).Items(el.Center).Justify(el.Center)
+	if v.loading && v.restWidth > 0 {
+		box.MinW(el.Dp(v.restWidth))
+	} else if !v.loading {
+		box.Decorate(func(gtx core.C, draw func()) {
+			if gtx.Constraints.Min.X > 0 {
+				scale := gtx.Metric.PxPerDp
+				if scale <= 0 {
+					scale = 1
+				}
+				v.restWidth = float32(gtx.Constraints.Min.X) / scale
+			}
+			draw()
+		})
+	}
 	if corners[0] == corners[1] && corners[0] == corners[2] && corners[0] == corners[3] {
 		box.Rounded(corners[0])
 	} else {
@@ -277,6 +301,12 @@ func (v *ButtonView) renderCorners(cx *el.Context, corners [4]float32) *el.DivEl
 	box.Bg(bg).TextColor(fg).TextSize(font).Focusable(true).OnClick(v.activate).
 		Disabled(v.disabled).
 		FocusStyle(styles.focus)
+	if v.tabStop != nil {
+		box.TabStop(*v.tabStop)
+	}
+	if v.tabIndex != nil {
+		box.TabIndex(*v.tabIndex)
+	}
 	if v.text != "" || v.content != nil {
 		box.Py(2)
 	}

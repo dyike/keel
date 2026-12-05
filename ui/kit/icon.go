@@ -57,6 +57,12 @@ const (
 	IconChevronUp
 	IconPhone
 	IconComputer
+	IconArrowUp
+	IconStop
+	IconEye
+	IconEyeOff
+	IconRefresh
+	IconSparkles
 )
 
 // IconView wraps a Gio vector icon. Labels belong to its containing control.
@@ -107,6 +113,12 @@ var iconData = [...][]byte{
 	IconEdit:         icons.EditorModeEdit,
 	IconMore:         icons.NavigationMoreHoriz,
 	IconExternalLink: icons.ActionOpenInNew,
+	IconArrowUp:      icons.NavigationArrowUpward,
+	IconStop:         icons.AVStop,
+	IconEye:          icons.ActionVisibility,
+	IconEyeOff:       icons.ActionVisibilityOff,
+	IconRefresh:      icons.NavigationRefresh,
+	IconSparkles:     icons.ImageFlare,
 }
 
 // decoded caches parsed icons: Icon is called on every Render. Only touched
