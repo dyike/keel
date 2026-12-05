@@ -135,9 +135,17 @@ type elemState struct {
 	// Text editing state is large and unused by buttons, keyed rows and scroll
 	// containers. Keep the editor pointer here for generic focus checks.
 	editor       *widget.Editor
+	selectable   *widget.Selectable
 	edInit       bool
 	inputFocused bool
 	*inputState
+}
+
+func (st *elemState) ensureSelectable() *widget.Selectable {
+	if st.selectable == nil {
+		st.selectable = new(widget.Selectable)
+	}
+	return st.selectable
 }
 
 // scrollElemState holds gesture and scrollbar state for ScrollX/ScrollY

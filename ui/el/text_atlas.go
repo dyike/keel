@@ -62,7 +62,7 @@ func (e *engine) prepareAtlasNode(n *Node, origin image.Point, visible image.Rec
 		visible = visible.Intersect(abs)
 	}
 	if n.isText {
-		if n.shimmerVal() != nil || len(n.textRangesVal()) != 0 || len(e.atlasLabels) >= 2048 || len(e.atlasGlyphs)+64 > maxAtlasLabelGlyphs {
+		if n.selectable || n.shimmerVal() != nil || len(n.textRangesVal()) != 0 || len(e.atlasLabels) >= 2048 || len(e.atlasGlyphs)+64 > maxAtlasLabelGlyphs {
 			return
 		}
 		pl, pt, pr, pb := e.edges(n.style.pad)

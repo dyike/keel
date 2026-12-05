@@ -102,6 +102,7 @@ type Node struct {
 	cached     bool
 	monotonicY bool // column children have non-decreasing Y bounds for binary-search culling
 	reused     bool // this frame's layout came from memo: skip placing children
+	selectable bool // TextEl.Selectable: drag-select and Cmd/Ctrl+C copy
 }
 
 func (n *Node) ensureExtra() *nodeExtra {
@@ -872,6 +873,13 @@ func Text(s string) *TextEl {
 	}
 	t.init(newNode(), t)
 	t.node().text, t.node().isText = s, true
+	return t
+}
+
+// Selectable lets the user drag-select and copy this text with Cmd/Ctrl+C
+// and select all with Cmd/Ctrl+A.
+func (t *TextEl) Selectable() *TextEl {
+	t.node().selectable = true
 	return t
 }
 

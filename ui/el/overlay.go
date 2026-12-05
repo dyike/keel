@@ -620,6 +620,10 @@ func (r *RootWidget) focusedTag() event.Tag {
 			r.store.lastFocused = s.editor
 			return s.editor
 		}
+		if s.selectable != nil && r.e.gtx.Focused(s.selectable) {
+			r.store.lastFocused = s.selectable
+			return s.selectable
+		}
 		return nil
 	}
 	if r.store.paintGen > 0 {

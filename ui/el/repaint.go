@@ -167,6 +167,9 @@ func (r *RootWidget) tryRetainedInput(gtx core.C, visible image.Rectangle, origi
 	if _, isEd := priorFocus.(*widget.Editor); isEd {
 		return core.D{}, false, false
 	}
+	if _, isSel := priorFocus.(*widget.Selectable); isSel {
+		return core.D{}, false, false
+	}
 	p := &r.retained
 	r.callbacks = false
 	r.requestedFocus = nil
@@ -194,8 +197,9 @@ func (r *RootWidget) tryRetainedInput(gtx core.C, visible image.Rectangle, origi
 
 	newFocus := r.focusedTag()
 	_, newEd := newFocus.(*widget.Editor)
+	_, newSel := newFocus.(*widget.Selectable)
 	if r.callbacks || shortcutFired || p.generation != loop.Generation() ||
-		r.requestedFocus != nil || r.focusPending || newFocus != priorFocus || newEd {
+		r.requestedFocus != nil || r.focusPending || newFocus != priorFocus || newEd || newSel {
 		return core.D{}, false, true
 	}
 	return r.repaint(gtx, visible), true, true

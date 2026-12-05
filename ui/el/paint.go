@@ -284,11 +284,11 @@ func (e *engine) paintContent(n *Node) {
 	st := e.sharedPaintStyle(n, n.style) // a copy: variants apply to this frame only
 	var callbackStyle *Style
 	var state *elemState
-	if n.id != "" || n.onPointerMoveVal() != nil || n.interactive() || n.onScrollVal() != nil || (n.style.scrollY || n.style.scrollX) || n.input != nil {
+	if n.id != "" || n.onPointerMoveVal() != nil || n.interactive() || n.onScrollVal() != nil || (n.style.scrollY || n.style.scrollX) || n.input != nil || n.selectable {
 		state = e.store.get(n.key)
 	}
 	if gtx.Enabled() {
-		if n.onClick != nil || n.onDoubleClickVal() != nil || n.hasDrag() || n.input != nil || n.widget != nil || n.style.scrollX || n.style.scrollY {
+		if n.onClick != nil || n.onDoubleClickVal() != nil || n.hasDrag() || n.input != nil || n.widget != nil || n.style.scrollX || n.style.scrollY || n.selectable {
 			bounds := image.Rectangle{Min: e.origin, Max: e.origin.Add(n.size)}.Intersect(e.visible)
 			for _, scope := range e.dragScopes {
 				scope.drag.blocked = append(scope.drag.blocked, dragBlock{bounds, e.poseWorld.Invert().Mul(scope.toRoot)})
@@ -768,6 +768,17 @@ func (e *engine) paintText(n *Node, inner image.Rectangle) {
 		e.paintRangeText(n, g, inner.Size())
 	} else {
 		lb := e.label(n, n.text)
+		if n.selectable && !n.effectiveDisabled && !e.blockInput {
+			lb.State = e.store.get(n.key).ensureSelectable()
+			lb.SelectionColor = theme.Highlight
+			e.paintLabel(g, lb)
+			if n.text != "" && !hasSemantics(n) {
+				area := clip.Rect{Max: inner.Size()}.Push(g.Ops)
+				semantic.LabelOp(n.text).Add(g.Ops)
+				area.Pop()
+			}
+			return
+		}
 		if !e.paintAtlasLabel(n, g, lb) {
 			e.paintLabel(g, lb)
 		}
