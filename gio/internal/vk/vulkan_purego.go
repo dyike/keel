@@ -492,9 +492,10 @@ type VertexInputAttributeDescription struct {
 }
 
 type DescriptorSetLayoutBinding struct {
-	Binding        int
-	DescriptorType DescriptorType
-	StageFlags     ShaderStageFlags
+	Binding          int
+	DescriptorType   DescriptorType
+	StageFlags       ShaderStageFlags
+	ImmutableSampler Sampler
 }
 
 type Error int32
@@ -861,13 +862,9 @@ func CreateInstance(exts ...string) (Instance, error) {
 	if err := vkInit(); err != nil {
 		return nil, err
 	}
-	// VK_MAKE_API_VERSION macro.
-	makeVer := func(variant, major, minor, patch int) uint32 {
-		return ((((uint32)(variant)) << 29) | (((uint32)(major)) << 22) | (((uint32)(minor)) << 12) | ((uint32)(patch)))
-	}
 	appInf := vkApplicationInfo{
 		sType:      _VK_STRUCTURE_TYPE_APPLICATION_INFO,
-		apiVersion: makeVer(0, 1, 0, 0),
+		apiVersion: instanceAPIVersion(),
 	}
 	inf := vkInstanceCreateInfo{
 		sType: _VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
@@ -980,20 +977,25 @@ func CreateDeviceAndQueue(pd vkPhysicalDevice, queueIdx int, exts ...string) (De
 		queueFamilyIndex: uint32(queueIdx),
 		pQueuePriorities: &priority,
 	}
+	devExts := append([]string(nil), exts...)
 	inf := vkDeviceCreateInfo{
-		sType:                 _VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
-		queueCreateInfoCount:  1,
-		enabledExtensionCount: uint32(len(exts)),
+		sType:                _VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
+		queueCreateInfoCount: 1,
 	}
-	if len(exts) > 0 {
-		cexts := mallocCStringArr(exts)
+	keepAlive, dmaEnabled := prepareDMABufDevice(pd, &inf, &devExts)
+	inf.enabledExtensionCount = uint32(len(devExts))
+	if len(devExts) > 0 {
+		cexts := mallocCStringArr(devExts)
 		defer freeCStringArr(cexts)
 		inf.ppEnabledExtensionNames = &cexts[0]
 	}
 	var dev Device
-	if err := vkErr(vkCreateDevice(funcs.vkCreateDevice, pd, inf, qinf, nil, &dev)); err != nil {
+	err := vkErr(vkCreateDevice(funcs.vkCreateDevice, pd, inf, qinf, nil, &dev))
+	runtime.KeepAlive(keepAlive)
+	if err != nil {
 		return nil, fmt.Errorf("vulkan: vkCreateDevice: %w", err)
 	}
+	registerDMABufDevice(dev, dmaEnabled)
 	return dev, nil
 }
 
@@ -1227,6 +1229,7 @@ func DestroySemaphore(d Device, sem Semaphore) {
 }
 
 func DestroyDevice(dev Device) {
+	unregisterDMABufDevice(dev)
 	vkDestroyDevice(funcs.vkDestroyDevice, dev, nil)
 }
 
@@ -1706,13 +1709,19 @@ func DestroyPipelineLayout(d Device, l PipelineLayout) {
 
 func CreateDescriptorSetLayout(d Device, bindings []DescriptorSetLayoutBinding) (DescriptorSetLayout, error) {
 	var vkbinds []vkDescriptorSetLayoutBinding
-	for _, b := range bindings {
-		vkbinds = append(vkbinds, vkDescriptorSetLayoutBinding{
+	samplers := make([]uint64, len(bindings))
+	for i, b := range bindings {
+		bind := vkDescriptorSetLayoutBinding{
 			binding:         uint32(b.Binding),
 			descriptorType:  b.DescriptorType,
 			descriptorCount: 1,
 			stageFlags:      b.StageFlags,
-		})
+		}
+		if b.ImmutableSampler != 0 {
+			samplers[i] = uint64(b.ImmutableSampler)
+			bind.pImmutableSamplers = &samplers[i]
+		}
+		vkbinds = append(vkbinds, bind)
 	}
 	inf := vkDescriptorSetLayoutCreateInfo{
 		sType: _VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
@@ -1722,7 +1731,10 @@ func CreateDescriptorSetLayout(d Device, bindings []DescriptorSetLayoutBinding) 
 		inf.pBindings = &vkbinds[0]
 	}
 	var l vkDescriptorSetLayout
-	if err := vkErr(vkCreateDescriptorSetLayout(funcs.vkCreateDescriptorSetLayout, d, inf, nil, &l)); err != nil {
+	err := vkErr(vkCreateDescriptorSetLayout(funcs.vkCreateDescriptorSetLayout, d, inf, nil, &l))
+	runtime.KeepAlive(samplers)
+	runtime.KeepAlive(vkbinds)
+	if err != nil {
 		return nilDescriptorSetLayout, fmt.Errorf("vulkan: vkCreateDescriptorSetLayout: %w", err)
 	}
 	return l, nil

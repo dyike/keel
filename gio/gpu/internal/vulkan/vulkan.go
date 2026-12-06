@@ -43,7 +43,9 @@ type Backend struct {
 
 	allPipes []*Pipeline
 
-	pipe *Pipeline
+	pipe       *Pipeline
+	boundPipe  *Pipeline
+	uniformBuf *Buffer
 
 	passes map[passKey]vk.RenderPass
 
@@ -57,7 +59,8 @@ type Backend struct {
 		bufBinds [storageUnits]*Buffer
 	}
 
-	caps driver.Features
+	surfaces surfaceState
+	caps     driver.Features
 }
 
 type passKey struct {
@@ -68,20 +71,25 @@ type passKey struct {
 }
 
 type Texture struct {
-	backend    *Backend
-	img        vk.Image
-	mem        vk.DeviceMemory
-	view       vk.ImageView
-	sampler    vk.Sampler
-	fbo        vk.Framebuffer
-	format     vk.Format
-	mipmaps    int
-	layout     vk.ImageLayout
-	passLayout vk.ImageLayout
-	width      int
-	height     int
-	acquire    vk.Semaphore
-	foreign    bool
+	backend        *Backend
+	img            vk.Image
+	mem            vk.DeviceMemory
+	extraMems      []vk.DeviceMemory
+	view           vk.ImageView
+	sampler        vk.Sampler
+	sharedSampler  bool
+	ycbcrKey       ycbcrSampKey
+	surfaceRelease func()
+	fbo            vk.Framebuffer
+	format         vk.Format
+	mipmaps        int
+	layout         vk.ImageLayout
+	passLayout     vk.ImageLayout
+	width          int
+	height         int
+	acquire        vk.Semaphore
+	dmaWaitSems    []vk.Semaphore
+	foreign        bool
 
 	scope struct {
 		stage  vk.PipelineStageFlags
@@ -102,17 +110,20 @@ type Pipeline struct {
 	pushRanges []vk.PushConstantRange
 	ninputs    int
 	desc       *descPool
+	ycbcrDesc  *ycbcrPipeDesc
+	ycbcrPipes map[ycbcrSampKey]*Pipeline
 }
 
 type descPool struct {
-	layout     vk.PipelineLayout
-	descLayout vk.DescriptorSetLayout
-	pool       vk.DescriptorPool
-	sets       []vk.DescriptorSet
-	size       int
-	texBinds   []int
-	imgBinds   []int
-	bufBinds   []int
+	layout           vk.PipelineLayout
+	descLayout       vk.DescriptorSetLayout
+	pool             vk.DescriptorPool
+	sets             []vk.DescriptorSet
+	size             int
+	texBinds         []int
+	imgBinds         []int
+	bufBinds         []int
+	immutableSampler bool
 }
 
 type Buffer struct {
@@ -166,6 +177,7 @@ func newVulkanDevice(api driver.Vulkan) (driver.Device, error) {
 		return nil, mapErr(err)
 	}
 	b.fence = fence
+	b.initSurfaces()
 	return b, nil
 }
 
@@ -194,6 +206,8 @@ func (b *Backend) BeginFrame(target driver.RenderTarget, clear bool, viewport im
 	}
 	b.staging.size = 0
 	b.cmdPool.used = 0
+	b.boundPipe = nil
+	b.uniformBuf = nil
 	b.runDefers()
 	b.resetPipes()
 
@@ -291,6 +305,7 @@ func (b *Backend) Release() {
 		buf.Release()
 	}
 	b.runDefers()
+	b.releaseSurfaces()
 	for _, rp := range b.passes {
 		vk.DestroyRenderPass(b.dev, rp)
 	}
@@ -480,6 +495,20 @@ func (b *Backend) NewPipeline(desc driver.PipelineDesc) (driver.Pipeline, error)
 		return nil, mapErr(err)
 	}
 	p := &Pipeline{backend: b, pipe: pipe, desc: descPool, pushRanges: ranges, ninputs: len(inputs)}
+	if b.surfaces.enabled && len(fs.src.Textures) > 0 {
+		p.ycbcrDesc = &ycbcrPipeDesc{
+			vsSPIRV:    vs.src.SPIRV,
+			fsSPIRV:    fs.src.SPIRV,
+			fsSrc:      fs.src,
+			blend:      blend,
+			top:        top,
+			binds:      binds,
+			attrs:      attrs,
+			fmt:        fmt,
+			pushRanges: ranges,
+			ninputs:    len(inputs),
+		}
+	}
 	b.allPipes = append(b.allPipes, p)
 	return p, nil
 }
@@ -520,6 +549,10 @@ func vertFormatFor(f shader.InputLocation) vk.Format {
 }
 
 func createPipelineLayout(d vk.Device, src shader.Sources, ranges []vk.PushConstantRange) (*descPool, error) {
+	return createPipelineLayoutWithSampler(d, src, ranges, 0)
+}
+
+func createPipelineLayoutWithSampler(d vk.Device, src shader.Sources, ranges []vk.PushConstantRange, immutableSampler vk.Sampler) (*descPool, error) {
 	var (
 		descLayouts []vk.DescriptorSetLayout
 		descLayout  vk.DescriptorSetLayout
@@ -529,11 +562,15 @@ func createPipelineLayout(d vk.Device, src shader.Sources, ranges []vk.PushConst
 	bufBinds := make([]int, len(src.StorageBuffers))
 	var descBinds []vk.DescriptorSetLayoutBinding
 	for i, t := range src.Textures {
-		descBinds = append(descBinds, vk.DescriptorSetLayoutBinding{
+		bind := vk.DescriptorSetLayoutBinding{
 			Binding:        t.Binding,
 			StageFlags:     vk.SHADER_STAGE_FRAGMENT_BIT,
 			DescriptorType: vk.DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-		})
+		}
+		if i == 0 && immutableSampler != 0 {
+			bind.ImmutableSampler = immutableSampler
+		}
+		descBinds = append(descBinds, bind)
 		texBinds[i] = t.Binding
 	}
 	for i, img := range src.Images {
@@ -568,11 +605,12 @@ func createPipelineLayout(d vk.Device, src shader.Sources, ranges []vk.PushConst
 		return nil, err
 	}
 	descPool := &descPool{
-		texBinds:   texBinds,
-		bufBinds:   bufBinds,
-		imgBinds:   imgBinds,
-		layout:     layout,
-		descLayout: descLayout,
+		texBinds:         texBinds,
+		bufBinds:         bufBinds,
+		imgBinds:         imgBinds,
+		layout:           layout,
+		descLayout:       descLayout,
+		immutableSampler: immutableSampler != 0,
 	}
 	return descPool, nil
 }
@@ -620,21 +658,34 @@ func (b *Backend) Viewport(x, y, width, height int) {
 	vk.CmdSetViewport(cmdBuf, 0, vp)
 }
 
-func (b *Backend) DrawArrays(off, count int) {
-	cmdBuf := b.currentCmdBuf()
+func (b *Backend) prepareGraphicsDraw(cmdBuf vk.CommandBuffer) {
+	active := b.activeGraphicsPipeline()
+	if active != b.boundPipe {
+		vk.CmdBindPipeline(cmdBuf, vk.PIPELINE_BIND_POINT_GRAPHICS, active.pipe)
+		b.boundPipe = active
+		if b.uniformBuf != nil {
+			for _, s := range active.pushRanges {
+				off := vk.PushConstantRangeOffset(s)
+				vk.CmdPushConstants(cmdBuf, active.desc.layout, vk.PushConstantRangeStageFlags(s), off, b.uniformBuf.store[off:off+vk.PushConstantRangeSize(s)])
+			}
+		}
+		b.desc.dirty = active.desc.descLayout != 0
+	}
 	if b.desc.dirty {
-		b.pipe.desc.bindDescriptorSet(b, cmdBuf, vk.PIPELINE_BIND_POINT_GRAPHICS, b.desc.texBinds, b.desc.bufBinds)
+		active.desc.bindDescriptorSet(b, cmdBuf, vk.PIPELINE_BIND_POINT_GRAPHICS, b.desc.texBinds, b.desc.bufBinds)
 		b.desc.dirty = false
 	}
+}
+
+func (b *Backend) DrawArrays(off, count int) {
+	cmdBuf := b.currentCmdBuf()
+	b.prepareGraphicsDraw(cmdBuf)
 	vk.CmdDraw(cmdBuf, count, 1, off, 0)
 }
 
 func (b *Backend) DrawElements(off, count int) {
 	cmdBuf := b.currentCmdBuf()
-	if b.desc.dirty {
-		b.pipe.desc.bindDescriptorSet(b, cmdBuf, vk.PIPELINE_BIND_POINT_GRAPHICS, b.desc.texBinds, b.desc.bufBinds)
-		b.desc.dirty = false
-	}
+	b.prepareGraphicsDraw(cmdBuf)
 	vk.CmdDrawIndexed(cmdBuf, count, 1, off, 0, 0)
 }
 
@@ -726,10 +777,25 @@ func (t *Texture) Release() {
 		if freet.fbo != 0 {
 			vk.DestroyFramebuffer(d, freet.fbo)
 		}
-		vk.DestroySampler(d, freet.sampler)
+		if !freet.sharedSampler && freet.sampler != 0 {
+			vk.DestroySampler(d, freet.sampler)
+		}
 		vk.DestroyImageView(d, freet.view)
 		vk.DestroyImage(d, freet.img)
-		vk.FreeMemory(d, freet.mem)
+		if freet.mem != 0 {
+			vk.FreeMemory(d, freet.mem)
+		}
+		for _, m := range freet.extraMems {
+			if m != 0 {
+				vk.FreeMemory(d, m)
+			}
+		}
+		if freet.surfaceRelease != nil {
+			freet.surfaceRelease()
+		}
+		for _, sem := range freet.dmaWaitSems {
+			vk.DestroySemaphore(d, sem)
+		}
 	})
 	*t = Texture{}
 }
@@ -737,6 +803,7 @@ func (t *Texture) Release() {
 func (p *Pipeline) Release() {
 	freep := *p
 	p.backend.deferFunc(func(d vk.Device) {
+		freep.releaseYcbcrVariants(d)
 		freep.desc.release(d)
 		vk.DestroyPipeline(d, freep.pipe)
 	})
@@ -753,49 +820,64 @@ func (p *descPool) release(d vk.Device) {
 	vk.DestroyPipelineLayout(d, p.layout)
 }
 
+func (p *descPool) grow(b *Backend) {
+	l := p.descLayout
+	if l == 0 {
+		panic("vulkan: descriptor set is dirty, but pipeline has empty layout")
+	}
+	newCap := len(p.sets) * 2
+	if pool := p.pool; pool != 0 {
+		b.deferFunc(func(d vk.Device) {
+			vk.DestroyDescriptorPool(d, pool)
+		})
+	}
+	const initialPoolSize = 100
+	if newCap < initialPoolSize {
+		newCap = initialPoolSize
+	}
+	var poolSizes []vk.DescriptorPoolSize
+	if n := len(p.texBinds); n > 0 {
+		count := newCap * n
+		if p.immutableSampler {
+			// A multi-planar YCbCr immutable sampler consumes up to 3
+			// COMBINED_IMAGE_SAMPLER descriptor slots per set
+			// (combinedImageSamplerDescriptorCount in the Vulkan spec).
+			count = newCap * (n + 2)
+		}
+		poolSizes = append(poolSizes, vk.BuildDescriptorPoolSize(vk.DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, count))
+	}
+	if n := len(p.imgBinds); n > 0 {
+		poolSizes = append(poolSizes, vk.BuildDescriptorPoolSize(vk.DESCRIPTOR_TYPE_STORAGE_IMAGE, newCap*n))
+	}
+	if n := len(p.bufBinds); n > 0 {
+		poolSizes = append(poolSizes, vk.BuildDescriptorPoolSize(vk.DESCRIPTOR_TYPE_STORAGE_BUFFER, newCap*n))
+	}
+	pool, err := vk.CreateDescriptorPool(b.dev, newCap, poolSizes)
+	if err != nil {
+		panic(fmt.Errorf("vulkan: failed to allocate descriptor pool with %d descriptors: %v", newCap, err))
+	}
+	p.pool = pool
+	sets, err := vk.AllocateDescriptorSets(b.dev, p.pool, l, newCap)
+	if err != nil {
+		panic(fmt.Errorf("vulkan: failed to allocate descriptor with %d sets: %v", newCap, err))
+	}
+	p.sets = sets
+	p.size = 0
+}
+
 func (p *descPool) bindDescriptorSet(b *Backend, cmdBuf vk.CommandBuffer, bindPoint vk.PipelineBindPoint, texBinds [texUnits]*Texture, bufBinds [storageUnits]*Buffer) {
 	if p.size == len(p.sets) {
-		l := p.descLayout
-		if l == 0 {
-			panic("vulkan: descriptor set is dirty, but pipeline has empty layout")
-		}
-		newCap := len(p.sets) * 2
-		if pool := p.pool; pool != 0 {
-			b.deferFunc(func(d vk.Device) {
-				vk.DestroyDescriptorPool(d, pool)
-			})
-		}
-		const initialPoolSize = 100
-		if newCap < initialPoolSize {
-			newCap = initialPoolSize
-		}
-		var poolSizes []vk.DescriptorPoolSize
-		if n := len(p.texBinds); n > 0 {
-			poolSizes = append(poolSizes, vk.BuildDescriptorPoolSize(vk.DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, newCap*n))
-		}
-		if n := len(p.imgBinds); n > 0 {
-			poolSizes = append(poolSizes, vk.BuildDescriptorPoolSize(vk.DESCRIPTOR_TYPE_STORAGE_IMAGE, newCap*n))
-		}
-		if n := len(p.bufBinds); n > 0 {
-			poolSizes = append(poolSizes, vk.BuildDescriptorPoolSize(vk.DESCRIPTOR_TYPE_STORAGE_BUFFER, newCap*n))
-		}
-		pool, err := vk.CreateDescriptorPool(b.dev, newCap, poolSizes)
-		if err != nil {
-			panic(fmt.Errorf("vulkan: failed to allocate descriptor pool with %d descriptors: %v", newCap, err))
-		}
-		p.pool = pool
-		sets, err := vk.AllocateDescriptorSets(b.dev, p.pool, l, newCap)
-		if err != nil {
-			panic(fmt.Errorf("vulkan: failed to allocate descriptor with %d sets: %v", newCap, err))
-		}
-		p.sets = sets
-		p.size = 0
+		p.grow(b)
 	}
 	descSet := p.sets[p.size]
 	p.size++
-	for _, bind := range p.texBinds {
+	for i, bind := range p.texBinds {
 		tex := texBinds[bind]
-		write := vk.BuildWriteDescriptorSetImage(descSet, bind, vk.DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, tex.sampler, tex.view, vk.IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+		samp := tex.sampler
+		if i == 0 && p.immutableSampler {
+			samp = 0
+		}
+		write := vk.BuildWriteDescriptorSetImage(descSet, bind, vk.DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, samp, tex.view, vk.IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
 		vk.UpdateDescriptorSet(b.dev, write)
 	}
 	for _, bind := range p.imgBinds {
@@ -836,6 +918,16 @@ func (t *Texture) imageBarrier(cmdBuf vk.CommandBuffer, layout vk.ImageLayout, s
 func (b *Backend) PrepareTexture(tex driver.Texture) {
 	t := tex.(*Texture)
 	cmdBuf := b.ensureCmdBuf()
+	if len(t.dmaWaitSems) > 0 {
+		for _, sem := range t.dmaWaitSems {
+			b.waitSems = append(b.waitSems, sem)
+			b.waitStages = append(b.waitStages, vk.PIPELINE_STAGE_FRAGMENT_SHADER_BIT)
+			b.deferFunc(func(d vk.Device) {
+				vk.DestroySemaphore(d, sem)
+			})
+		}
+		t.dmaWaitSems = nil
+	}
 	t.imageBarrier(cmdBuf,
 		vk.IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
 		vk.PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
@@ -859,6 +951,8 @@ func (b *Backend) BindProgram(prog driver.Program) {
 
 func (b *Backend) bindPipeline(p *Pipeline, point vk.PipelineBindPoint) {
 	b.pipe = p
+	b.boundPipe = p
+	b.uniformBuf = nil
 	b.desc.dirty = p.desc.descLayout != 0
 	cmdBuf := b.currentCmdBuf()
 	vk.CmdBindPipeline(cmdBuf, point, p.pipe)
@@ -881,10 +975,15 @@ func (b *Backend) BindStorageBuffer(binding int, buffer driver.Buffer) {
 
 func (b *Backend) BindUniforms(buffer driver.Buffer) {
 	buf := buffer.(*Buffer)
+	b.uniformBuf = buf
 	cmdBuf := b.currentCmdBuf()
-	for _, s := range b.pipe.pushRanges {
+	p := b.boundPipe
+	if p == nil {
+		p = b.pipe
+	}
+	for _, s := range p.pushRanges {
 		off := vk.PushConstantRangeOffset(s)
-		vk.CmdPushConstants(cmdBuf, b.pipe.desc.layout, vk.PushConstantRangeStageFlags(s), off, buf.store[off:off+vk.PushConstantRangeSize(s)])
+		vk.CmdPushConstants(cmdBuf, p.desc.layout, vk.PushConstantRangeStageFlags(s), off, buf.store[off:off+vk.PushConstantRangeSize(s)])
 	}
 }
 

@@ -469,9 +469,10 @@ type VertexInputAttributeDescription struct {
 }
 
 type DescriptorSetLayoutBinding struct {
-	Binding        int
-	DescriptorType DescriptorType
-	StageFlags     ShaderStageFlags
+	Binding          int
+	DescriptorType   DescriptorType
+	StageFlags       ShaderStageFlags
+	ImmutableSampler Sampler
 }
 
 type Error C.VkResult
