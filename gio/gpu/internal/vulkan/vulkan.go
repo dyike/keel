@@ -495,20 +495,7 @@ func (b *Backend) NewPipeline(desc driver.PipelineDesc) (driver.Pipeline, error)
 		return nil, mapErr(err)
 	}
 	p := &Pipeline{backend: b, pipe: pipe, desc: descPool, pushRanges: ranges, ninputs: len(inputs)}
-	if b.surfaces.enabled && len(fs.src.Textures) > 0 {
-		p.ycbcrDesc = &ycbcrPipeDesc{
-			vsSPIRV:    vs.src.SPIRV,
-			fsSPIRV:    fs.src.SPIRV,
-			fsSrc:      fs.src,
-			blend:      blend,
-			top:        top,
-			binds:      binds,
-			attrs:      attrs,
-			fmt:        fmt,
-			pushRanges: ranges,
-			ninputs:    len(inputs),
-		}
-	}
+	p.initYcbcrDesc(vs, fs, blend, top, binds, attrs, fmt)
 	b.allPipes = append(b.allPipes, p)
 	return p, nil
 }

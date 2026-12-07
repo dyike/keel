@@ -76,7 +76,10 @@ func (c *wlVkContext) Unlock() {}
 func (c *wlVkContext) Refresh() error {
 	win, w, h := c.win.nativeWindow()
 	if c.surf != 0 {
-		c.ctx.destroySwapchain()
+		// Android owns its Vulkan device and queue. Finish pending presents
+		// before releasing the old swapchain and its native surface.
+		vk.DeviceWaitIdle(c.ctx.dev)
+		c.ctx.destroySwapchainLocked()
 		vk.DestroySurface(c.inst, c.surf)
 		c.surf = 0
 	}
