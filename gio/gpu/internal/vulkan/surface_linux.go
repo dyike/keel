@@ -342,3 +342,20 @@ func (p *Pipeline) releaseYcbcrVariants(d vk.Device) {
 	}
 	p.ycbcrPipes = nil
 }
+
+func (p *Pipeline) initYcbcrDesc(vs, fs *Shader, blend driver.BlendDesc, top vk.PrimitiveTopology, binds []vk.VertexInputBindingDescription, attrs []vk.VertexInputAttributeDescription, fmt vk.Format) {
+	if p.backend.surfaces.enabled && len(fs.src.Textures) > 0 {
+		p.ycbcrDesc = &ycbcrPipeDesc{
+			vsSPIRV:    vs.src.SPIRV,
+			fsSPIRV:    fs.src.SPIRV,
+			fsSrc:      fs.src,
+			blend:      blend,
+			top:        top,
+			binds:      binds,
+			attrs:      attrs,
+			fmt:        fmt,
+			pushRanges: p.pushRanges,
+			ninputs:    p.ninputs,
+		}
+	}
+}
