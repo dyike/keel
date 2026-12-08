@@ -80,6 +80,8 @@ const (
 	// TypeImageQuads draws an image once per quad of the Aux op that
 	// follows. Keel patch: see paint.ImageOp.PaintQuads.
 	TypeImageQuads
+	// TypeGlass draws a GPU backdrop-refracting Liquid Glass surface.
+	TypeGlass
 )
 
 type StackID struct {
@@ -160,6 +162,7 @@ const (
 	TypeImageQuadsLen       = TypeImageLen
 	// ImageQuadLen is the Aux size of one quad: offset and clip rectangle.
 	ImageQuadLen = 6 * 4
+	TypeGlassLen = 1
 )
 
 func (op *ClipOp) Decode(data []byte) {
@@ -453,6 +456,7 @@ var opProps = [0x100]opProp{
 	TypeSemanticEnabled:  {Size: TypeSemanticEnabledLen, NumRefs: 0},
 	TypeActionInput:      {Size: TypeActionInputLen, NumRefs: 0},
 	TypeImageQuads:       {Size: TypeImageQuadsLen, NumRefs: 2},
+	TypeGlass:            {Size: TypeGlassLen, NumRefs: 1},
 }
 
 func (t OpType) props() (size, numRefs uint32) {
@@ -520,6 +524,8 @@ func (t OpType) String() string {
 		return "SemanticDescription"
 	case TypeImageQuads:
 		return "ImageQuads"
+	case TypeGlass:
+		return "Glass"
 	default:
 		panic("unknown OpType")
 	}

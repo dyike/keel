@@ -372,6 +372,12 @@ func (s *Style) GlassTint(c color.NRGBA) *Style {
 	return s
 }
 
+// GlassClarity adjusts the clarity (0..1) of large Liquid Glass panes.
+func (s *Style) GlassClarity(clarity float32) *Style {
+	s.ensureGlass().Clarity = min(max(clarity, 0), 1)
+	return s
+}
+
 func rgb(c uint32) color.NRGBA {
 	return color.NRGBA{R: uint8(c >> 16), G: uint8(c >> 8), B: uint8(c), A: 0xff}
 }

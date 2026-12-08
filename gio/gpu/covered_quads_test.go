@@ -42,7 +42,7 @@ func TestCoveredQuadsTextureSlotsAndOrder(t *testing.T) {
 		}
 		images = append(images, img)
 	}
-	r.drawOps(false, image.Point{}, image.Pt(100, 100), images)
+	r.drawOps(nil, false, image.Point{}, image.Pt(100, 100), images)
 	if len(dev.batches) < 2 {
 		t.Fatal("texture limit did not flush")
 	}

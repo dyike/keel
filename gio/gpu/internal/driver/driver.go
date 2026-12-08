@@ -227,6 +227,33 @@ type MaskTextureDevice interface {
 	NewMaskTexture(width, height int, min, mag TextureFilter) (Texture, error)
 }
 
+// BackdropGlassParams holds screen-space parameters for a GPU Liquid Glass pass.
+type BackdropGlassParams struct {
+	Rect       image.Rectangle // screen-space pixel bounds of the glass element
+	Clip       image.Rectangle // screen-space clip rect
+	Radii      [4]float32      // corner radii in pixels: NW, NE, SE, SW
+	Blur       float32
+	Bezel      float32
+	Refraction float32
+	Rim        float32
+	RimWidth   float32
+	ToneLow    float32
+	ToneHigh   float32
+	ToneCurve  float32
+	Saturation float32
+	LightX     float32
+	LightY     float32
+	Tint       [4]float32 // sRGB normalized [0..1]
+	MaskStart  float32
+	MaskEnd    float32
+}
+
+// BackdropGlassDevice is optionally implemented by GPU backends that can
+// sample, blur, and refract the live render target behind a Liquid Glass surface.
+type BackdropGlassDevice interface {
+	DrawBackdropGlass(target Texture, viewport image.Point, p BackdropGlassParams)
+}
+
 const (
 	FilterNearest TextureFilter = iota
 	FilterLinear

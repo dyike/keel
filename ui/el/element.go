@@ -706,6 +706,48 @@ func (s *Styled[T]) GlassMerge(spacing float32) *T {
 	return s.self
 }
 
+// GlassClarity adjusts the clarity (0..1) of large Liquid Glass panes
+// (>100dp, taking full effect at 200dp) so underlying content reads through.
+func (s *Styled[T]) GlassClarity(clarity float32) *T {
+	g := s.node().style.ensureGlass()
+	if g.Style == GlassNone {
+		g.Style = GlassRegular
+	}
+	g.Clarity = min(max(clarity, 0), 1)
+	return s.self
+}
+
+// BackdropBlur applies a GPU backdrop blur of radiusDp without a refractive
+// bezel or specular rim. Combine with BackdropBlurMask for progressive blur.
+func (s *Styled[T]) BackdropBlur(radiusDp float32) *T {
+	g := s.node().style.ensureGlass()
+	g.Style = GlassBackdropBlur
+	g.BlurRadius = radiusDp
+	return s.self
+}
+
+// BackdropBlurMask sets a vertical smoothstep fade mask (0..1, top to bottom)
+// for BackdropBlur, enabling progressive blur effects.
+func (s *Styled[T]) BackdropBlurMask(start, end float32) *T {
+	g := s.node().style.ensureGlass()
+	g.MaskStart = start
+	g.MaskEnd = end
+	return s.self
+}
+
+// ScrollEdge applies a frosted scroll edge effect over scrolling content
+// beneath a floating bar. Set hard=false for a soft progressive fade or
+// hard=true for a crisp frosted edge.
+func (s *Styled[T]) ScrollEdge(hard bool) *T {
+	g := s.node().style.ensureGlass()
+	if hard {
+		g.Style = GlassScrollEdgeHard
+	} else {
+		g.Style = GlassScrollEdgeSoft
+	}
+	return s.self
+}
+
 // Border draws a line of width dp inside the element's edge.
 func (s *Styled[T]) Border(dp float32, c color.NRGBA) *T {
 	s.node().style.borderWidth, s.node().style.borderColor = dp, c

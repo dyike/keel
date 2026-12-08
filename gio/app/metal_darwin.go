@@ -30,6 +30,7 @@ var (
 	selSetDrawableSize        = sel("setDrawableSize:")
 	selSetNeedsDisplayOnBound = sel("setNeedsDisplayOnBoundsChange:")
 	selSetPresentsWithTrans   = sel("setPresentsWithTransaction:")
+	selSetFramebufferOnly     = sel("setFramebufferOnly:")
 )
 
 type mtlSharedDev struct {
@@ -137,6 +138,8 @@ func newMtlContext(w *window) (*mtlContext, error) {
 		send(c.layer, selSetPixelFormat, mtlPixelFormatBGRA8UnormSRGB)
 		// Never let nextDrawable time out and return nil.
 		send(c.layer, selSetAllowsTimeout, 0)
+		// Allow GPU backdrop reads (blit/sampling) from the live drawable.
+		send(c.layer, selSetFramebufferOnly, 0)
 	})
 	if err != nil {
 		return nil, err

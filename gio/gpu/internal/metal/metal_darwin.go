@@ -78,6 +78,7 @@ type Backend struct {
 	pool    bufferPool
 	stores  storePool
 	quads   quadBatcher
+	glass   glassPass
 
 	stagingBuf uintptr
 	stagingOff int
@@ -171,6 +172,7 @@ func (b *Backend) BeginFrame(target driver.RenderTarget, clear bool, viewport im
 	// before this frame are no longer read by the GPU.
 	b.pool.frameStarted()
 	b.quads.frameStarted()
+	b.glass.frameStarted()
 	if target == nil {
 		return nil
 	}
@@ -261,6 +263,7 @@ func (b *Backend) IsTimeContinuous() bool {
 func (b *Backend) Release() {
 	b.pool.trim()
 	b.quads.release()
+	b.glass.release()
 	if b.cmdBuffer != 0 {
 		cfRelease(b.cmdBuffer)
 	}
@@ -293,7 +296,15 @@ func (b *Backend) NewSurfaceTexture(surface uintptr, width, height int, minFilte
 }
 
 func (b *Backend) NewTexture(format driver.TextureFormat, width, height int, minFilter, magFilter driver.TextureFilter, bindings driver.BufferBinding) (driver.Texture, error) {
-	mformat := pixelFormatFor(format)
+	var mformat uintptr
+	if format == driver.TextureFormatOutput {
+		mformat = b.pixelFmt
+		if mformat == 0 {
+			mformat = mtlPixelFormatRGBA8Unorm_sRGB
+		}
+	} else {
+		mformat = pixelFormatFor(format)
+	}
 	var usage uintptr
 	if bindings&(driver.BufferBindingTexture|driver.BufferBindingShaderStorageRead) != 0 {
 		usage |= mtlTextureUsageShaderRead

@@ -162,6 +162,8 @@ type imageOp struct {
 	layerOps int
 	// inLayer requires the offscreen fallback, whose shader cannot apply tint.
 	inLayer bool
+	// glass describes a GPU backdrop-refracting Liquid Glass pass.
+	glass *driver.BackdropGlassParams
 }
 
 func decodeStrokeOp(data []byte) float32 {
@@ -521,7 +523,7 @@ func (g *gpu) frame(target RenderTarget) error {
 	}
 	g.ctx.BeginRenderPass(defFBO, d)
 	g.ctx.Viewport(0, 0, viewport.X, viewport.Y)
-	g.renderer.drawOps(false, image.Point{}, g.renderer.blitter.viewport, g.drawOps.imageOps)
+	g.renderer.drawOps(defFBO, false, image.Point{}, g.renderer.blitter.viewport, g.drawOps.imageOps)
 	g.coverTimer.end()
 	g.ctx.EndRenderPass()
 	g.cleanupTimer.begin()
@@ -1031,7 +1033,7 @@ func (r *renderer) drawLayers(layers []opacityLayer, ops []imageOp) {
 		}
 		r.ctx.Viewport(v.Min.X, v.Min.Y, v.Dx(), v.Dy())
 		f := r.layerFBOs.fbos[fbo]
-		r.drawOps(true, l.clip.Min.Mul(-1), l.clip.Size(), ops[l.opStart:l.opEnd])
+		r.drawOps(f.tex, true, l.clip.Min.Mul(-1), l.clip.Size(), ops[l.opStart:l.opEnd])
 		sr := f32.FRect(v)
 		uvScale, uvOffset := texSpaceTransform(sr, f.size)
 		uvTrans := f32.AffineId().Scale(f32.Point{}, uvScale).Offset(uvOffset)
@@ -1267,6 +1269,10 @@ loop:
 			d.imageQuads(&state, viewport, encOp.Data[ops.TypeAuxLen:], key)
 			// As the clip operations the quads replace would.
 			quads = quadsOp{}
+		case ops.TypeGlass:
+			if gd, ok := encOp.Refs[0].(*ops.GlassData); ok && gd != nil {
+				d.glass(&state, viewport, gd)
+			}
 		case ops.TypeSave:
 			id := ops.DecodeSave(encOp.Data)
 			d.save(id, state.t)
@@ -1276,6 +1282,52 @@ loop:
 			state.t = d.states[id]
 		}
 	}
+}
+
+func (d *drawOps) glass(state *drawState, viewport f32.Rectangle, gd *ops.GlassData) {
+	p0 := state.t.Transform(f32.Pt(float32(gd.Rect.Min.X), float32(gd.Rect.Min.Y)))
+	p1 := state.t.Transform(f32.Pt(float32(gd.Rect.Max.X), float32(gd.Rect.Max.Y)))
+	rectF := f32.Rect(min(p0.X, p1.X), min(p0.Y, p1.Y), max(p0.X, p1.X), max(p0.Y, p1.Y))
+	cl := viewport.Intersect(rectF)
+	if state.cpath != nil {
+		cl = state.cpath.intersect.Intersect(cl)
+	}
+	if cl.Empty() {
+		return
+	}
+	rect := rectF.Round()
+	clipRect := cl.Round()
+	if rect.Empty() || clipRect.Empty() {
+		return
+	}
+	params := &driver.BackdropGlassParams{
+		Rect:       rect,
+		Clip:       clipRect,
+		Radii:      gd.Radii,
+		Blur:       gd.Blur,
+		Bezel:      gd.Bezel,
+		Refraction: gd.Refraction,
+		Rim:        gd.Rim,
+		RimWidth:   gd.RimWidth,
+		ToneLow:    gd.ToneLow,
+		ToneHigh:   gd.ToneHigh,
+		ToneCurve:  gd.ToneCurve,
+		Saturation: gd.Saturation,
+		LightX:     gd.LightX,
+		LightY:     gd.LightY,
+		Tint: [4]float32{
+			float32(gd.Tint.R) / 255.0,
+			float32(gd.Tint.G) / 255.0,
+			float32(gd.Tint.B) / 255.0,
+			float32(gd.Tint.A) / 255.0,
+		},
+		MaskStart: gd.MaskStart,
+		MaskEnd:   gd.MaskEnd,
+	}
+	d.imageOps = append(d.imageOps, imageOp{
+		clip:  clipRect,
+		glass: params,
+	})
 }
 
 // pathKeyer keys the clip paths of transformed rectangles: by the operation
@@ -1585,14 +1637,14 @@ func (r *renderer) prepareDrawOps(ops []imageOp) {
 // one batch when it implements driver.QuadBatcher, up to
 // driver.MaxQuadTextures textures a batch, instead of a draw call each
 // (thousands a frame for a screen of text from a glyph atlas's pages).
-func (r *renderer) drawOps(isFBO bool, opOff, viewport image.Point, ops []imageOp) {
+func (r *renderer) drawOps(target driver.Texture, isFBO bool, opOff, viewport image.Point, ops []imageOp) {
 	batcher, ok := r.ctx.(driver.QuadBatcher)
 	coveredQuads := false
 	if b, ok := r.ctx.(driver.CoveredQuadBatcher); ok {
 		coveredQuads = b.SupportsCoverageQuads()
 	}
 	if !ok || isFBO || r.noQuads {
-		r.drawEachOp(isFBO, opOff, viewport, ops, nil)
+		r.drawEachOp(target, isFBO, opOff, viewport, ops, nil)
 		return
 	}
 	flush := func() {
@@ -1602,7 +1654,7 @@ func (r *renderer) drawOps(isFBO bool, opOff, viewport image.Point, ops []imageO
 		if !batcher.DrawQuads(r.quadTexs, r.quads) {
 			// The device cannot batch: draw these one by one, and stop trying.
 			r.noQuads = true
-			r.drawEachOp(isFBO, opOff, viewport, ops, r.quadOps)
+			r.drawEachOp(target, isFBO, opOff, viewport, ops, r.quadOps)
 		}
 		clear(r.quadTexs)
 		r.quads, r.quadOps, r.quadTexs = r.quads[:0], r.quadOps[:0], r.quadTexs[:0]
@@ -1610,10 +1662,22 @@ func (r *renderer) drawOps(isFBO bool, opOff, viewport image.Point, ops []imageO
 	for i := 0; i < len(ops); i++ {
 		img := ops[i]
 		next := i + img.layerOps
+		if img.glass != nil {
+			flush()
+			if bg, ok := r.ctx.(driver.BackdropGlassDevice); ok && target != nil {
+				p := *img.glass
+				p.Rect = p.Rect.Add(opOff)
+				p.Clip = p.Clip.Add(opOff)
+				bg.DrawBackdropGlass(target, viewport, p)
+				r.ctx.Viewport(0, 0, viewport.X, viewport.Y)
+			}
+			i = next
+			continue
+		}
 		m := img.material
 		if img.clipType != clipTypeNone && !coveredQuads || m.material != materialColor && m.material != materialTexture {
 			flush()
-			r.drawEachOp(isFBO, opOff, viewport, ops[i:next+1], nil)
+			r.drawEachOp(target, isFBO, opOff, viewport, ops[i:next+1], nil)
 			i = next
 			continue
 		}
@@ -1674,7 +1738,7 @@ func (r *renderer) drawOps(isFBO bool, opOff, viewport image.Point, ops []imageO
 }
 
 // drawEachOp draws ops one draw call each: those listed in only, or all.
-func (r *renderer) drawEachOp(isFBO bool, opOff, viewport image.Point, ops []imageOp, only []int) {
+func (r *renderer) drawEachOp(target driver.Texture, isFBO bool, opOff, viewport image.Point, ops []imageOp, only []int) {
 	var coverTex driver.Texture
 	for k := 0; ; k++ {
 		var i int
@@ -1692,6 +1756,16 @@ func (r *renderer) drawEachOp(isFBO bool, opOff, viewport image.Point, ops []ima
 		img := ops[i]
 		if only == nil {
 			k += img.layerOps
+		}
+		if img.glass != nil {
+			if bg, ok := r.ctx.(driver.BackdropGlassDevice); ok && target != nil {
+				p := *img.glass
+				p.Rect = p.Rect.Add(opOff)
+				p.Clip = p.Clip.Add(opOff)
+				bg.DrawBackdropGlass(target, viewport, p)
+				r.ctx.Viewport(0, 0, viewport.X, viewport.Y)
+			}
+			continue
 		}
 		m := img.material
 		switch m.material {

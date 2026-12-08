@@ -3,6 +3,7 @@ package el
 import (
 	"image"
 	"image/color"
+	"runtime"
 
 	"github.com/dyike/keel/gio/f32"
 	"github.com/dyike/keel/gio/op/clip"
@@ -19,18 +20,25 @@ const (
 	GlassRegular
 	GlassClear
 	GlassProminent
+	GlassBackdropBlur
+	GlassScrollEdgeSoft
+	GlassScrollEdgeHard
 )
 
 // GlassSurface configures a control-level Liquid Glass material drawn over
 // the window backdrop or underlying UI content.
 type GlassSurface struct {
-	Style   GlassStyle
-	Tint    color.NRGBA
-	Boost   float32 // 0 normal, >0 hover/active specular lift
-	Spacing float32 // merge proximity in dp for native NSGlassEffectContainerView (0 = default)
-	HasSpec bool    // true when SpecX/SpecY carry a pointer/touch highlight focus
-	SpecX   float32 // normalized 0..1 within the element
-	SpecY   float32
+	Style      GlassStyle
+	Tint       color.NRGBA
+	Boost      float32 // 0 normal, >0 hover/active specular lift
+	Clarity    float32 // 0..1 clarity on large panes (>100dp, full effect at 200dp)
+	BlurRadius float32 // backdrop blur radius in dp (for GlassBackdropBlur)
+	MaskStart  float32 // vertical fade mask start 0..1 (equal to MaskEnd disables mask)
+	MaskEnd    float32 // vertical fade mask end 0..1
+	Spacing    float32 // merge proximity in dp for native NSGlassEffectContainerView (0 = default)
+	HasSpec    bool    // true when SpecX/SpecY carry a pointer/touch highlight focus
+	SpecX      float32 // normalized 0..1 within the element
+	SpecY      float32
 }
 
 func (e *engine) nativeGlassWindow() core.NativeGlassControls {
@@ -45,7 +53,7 @@ func (e *engine) nativeGlassWindow() core.NativeGlassControls {
 }
 
 func (e *engine) paintGlassShadow(st Style, rect image.Rectangle, radius corners) {
-	if rect.Empty() || st.glassStyle() == GlassNone {
+	if rect.Empty() || st.glassStyle() == GlassNone || runtime.GOOS == "darwin" || runtime.GOOS == "ios" {
 		return
 	}
 	shadowAlpha := uint8(24)
@@ -71,7 +79,7 @@ func clampByte(v int) uint8 {
 	return uint8(v)
 }
 
-func (e *engine) paintGlass(st Style, rect image.Rectangle, radius corners, interactive bool) {
+func (e *engine) paintGlass(st Style, rect image.Rectangle, radius corners, interactive, pressed bool) {
 	if rect.Empty() || st.glassStyle() == GlassNone {
 		return
 	}
@@ -84,46 +92,210 @@ func (e *engine) paintGlass(st Style, rect image.Rectangle, radius corners, inte
 	} else if boost > 1 {
 		boost = 1
 	}
+	if pressed && boost < 0.85 {
+		boost = 0.85
+	}
 
 	// Native macOS 26+ NSGlassEffectView + NSGlassEffectContainerView path:
 	// register the control's visible window-space rect so AppKit renders the
 	// genuine Liquid Glass lens behind the transparent Gio Metal layer.
-	if nw := e.nativeGlassWindow(); nw != nil {
-		abs := image.Rectangle{Min: e.origin, Max: e.origin.Add(rect.Size())}.Intersect(e.visible)
-		if !abs.Empty() {
-			scale := e.gtx.Metric.PxPerDp
-			if scale <= 0 {
-				scale = 1
+	if g.Style != GlassBackdropBlur && g.Style != GlassScrollEdgeSoft && g.Style != GlassScrollEdgeHard {
+		if nw := e.nativeGlassWindow(); nw != nil {
+			abs := image.Rectangle{Min: e.origin, Max: e.origin.Add(rect.Size())}.Intersect(e.visible)
+			if !abs.Empty() {
+				scale := e.gtx.Metric.PxPerDp
+				if scale <= 0 {
+					scale = 1
+				}
+				regStyle := core.GlassRegionRegular
+				if g.Style == GlassClear {
+					regStyle = core.GlassRegionClear
+				}
+				tint := g.Tint
+				if g.Style == GlassProminent && tint.A == 0 {
+					tint = theme.Primary
+				}
+				nw.AddGlassRegion(core.GlassRegion{
+					X:            float32(abs.Min.X) / scale,
+					Y:            float32(abs.Min.Y) / scale,
+					Width:        float32(abs.Dx()) / scale,
+					Height:       float32(abs.Dy()) / scale,
+					CornerRadius: float32(radius.max()) / scale,
+					Style:        regStyle,
+					Tint:         tint,
+					Interactive:  interactive,
+					Spacing:      g.Spacing,
+				})
 			}
-			regStyle := core.GlassRegionRegular
-			if g.Style == GlassClear {
-				regStyle = core.GlassRegionClear
+			// Subtle hover/active specular lift over the native glass so interactive
+			// state remains crisp on both macOS 26 and macOS 27.
+			if boost > 0 {
+				bodyClip := radius.rrect(rect).Push(ops)
+				liftA := clampByte(int(boost * 26))
+				paint.ColorOp{Color: color.NRGBA{R: 255, G: 255, B: 255, A: liftA}}.Add(ops)
+				paint.PaintOp{}.Add(ops)
+				bodyClip.Pop()
 			}
+			return
+		}
+	}
+
+	// GPU backdrop-refracting Liquid Glass pass on Metal (macOS / iOS / iPadOS).
+	if runtime.GOOS == "darwin" || runtime.GOOS == "ios" {
+		scale := e.gtx.Metric.PxPerDp
+		if scale <= 0 {
+			scale = 1
+		}
+		radii := [4]float32{
+			float32(radius[0]),
+			float32(radius[1]),
+			float32(radius[2]),
+			float32(radius[3]),
+		}
+
+		// Backdrop blur and scroll edge modes (no refractive bezel or rim).
+		switch g.Style {
+		case GlassBackdropBlur:
+			blurDp := g.BlurRadius
+			if blurDp <= 0 {
+				blurDp = 8
+			}
+			paint.GlassOp{
+				Rect:       rect,
+				Radii:      radii,
+				Blur:       blurDp * scale,
+				ToneLow:    0,
+				ToneHigh:   1,
+				ToneCurve:  1,
+				Saturation: 1,
+				Tint:       g.Tint,
+				MaskStart:  g.MaskStart,
+				MaskEnd:    g.MaskEnd,
+			}.Add(ops)
+			return
+		case GlassScrollEdgeSoft:
+			scrim := color.NRGBA{R: 255, G: 255, B: 255, A: 140}
+			if dark {
+				scrim = color.NRGBA{R: 11, G: 16, B: 32, A: 165}
+			}
+			if g.Tint.A > 0 {
+				scrim = g.Tint
+			}
+			paint.GlassOp{
+				Rect:       rect,
+				Radii:      radii,
+				Blur:       5.5 * scale,
+				ToneLow:    0,
+				ToneHigh:   1,
+				ToneCurve:  1,
+				Saturation: 1,
+				Tint:       scrim,
+				MaskStart:  0.0,
+				MaskEnd:    1.0,
+			}.Add(ops)
+			return
+		case GlassScrollEdgeHard:
+			scrim := color.NRGBA{R: 255, G: 255, B: 255, A: 120}
+			if dark {
+				scrim = color.NRGBA{R: 11, G: 16, B: 32, A: 145}
+			}
+			if g.Tint.A > 0 {
+				scrim = g.Tint
+			}
+			paint.GlassOp{
+				Rect:       rect,
+				Radii:      radii,
+				Blur:       8.0 * scale,
+				ToneLow:    0,
+				ToneHigh:   1,
+				ToneCurve:  1,
+				Saturation: 1,
+				Tint:       scrim,
+			}.Add(ops)
+			return
+		}
+
+		drawRect := rect
+		if interactive && pressed {
+			gx := int(2.6*scale + 0.5)
+			gy := int(1.6*scale + 0.5)
+			drawRect = image.Rect(rect.Min.X-gx, rect.Min.Y-gy, rect.Max.X+gx, rect.Max.Y+gy)
+		}
+		minDimPx := float32(min(drawRect.Dx(), drawRect.Dy()))
+		minDimDp := minDimPx / scale
+		bezelDp := min(float32(36.0), minDimDp*0.5)
+		blurDp := min(max(minDimDp*0.035, 1.0), 10.0)
+		clarity := min(max(g.Clarity, 0), 1)
+		clarityW := float32(0)
+		if clarity > 0 && minDimDp > 100 {
+			clarityW = min((minDimDp-100)/100.0, 1.0) * clarity
+		}
+		gop := paint.GlassOp{
+			Rect:       drawRect,
+			Radii:      radii,
+			Bezel:      bezelDp * scale,
+			Refraction: 1.6 * bezelDp * scale,
+			Rim:        min(0.35+0.24*boost, 1.0),
+			RimWidth:   1.0, // crisp 1-pixel specular hairline
+			LightX:     0.0,
+			LightY:     1.0,
+		}
+		switch g.Style {
+		case GlassProminent:
 			tint := g.Tint
-			if g.Style == GlassProminent && tint.A == 0 {
+			if tint.A == 0 {
 				tint = theme.Primary
 			}
-			nw.AddGlassRegion(core.GlassRegion{
-				X:            float32(abs.Min.X) / scale,
-				Y:            float32(abs.Min.Y) / scale,
-				Width:        float32(abs.Dx()) / scale,
-				Height:       float32(abs.Dy()) / scale,
-				CornerRadius: float32(radius.max()) / scale,
-				Style:        regStyle,
-				Tint:         tint,
-				Interactive:  interactive,
-				Spacing:      g.Spacing,
-			})
+			// Preserve subtle glass refraction and specular rim through the tint.
+			a := float32(tint.A) / 255.0 * 0.88 * (1.0 + 0.1*boost)
+			if a > 1 {
+				a = 1
+			}
+			tint.A = clampByte(int(a*255.0 + 0.5))
+			gop.Blur = blurDp * scale
+			if dark {
+				gop.ToneLow, gop.ToneHigh, gop.ToneCurve, gop.Saturation = 0.15, 0.51, 2.0, 2.2
+			} else {
+				gop.ToneLow, gop.ToneHigh, gop.ToneCurve, gop.Saturation = 0.541, 1.0, 1.2, 1.0
+			}
+			gop.Tint = tint
+		case GlassClear:
+			gop.Blur = 1.0 * scale
+			gop.ToneLow, gop.ToneHigh, gop.ToneCurve, gop.Saturation = 0.125, 1.082, 1.0, 1.0
+			gop.Tint = g.Tint
+		default: // GlassRegular
+			effBlur := blurDp*(1.0-0.88*clarityW) + 0.6*clarityW
+			gop.Blur = effBlur * scale
+			var tLow, tHigh, tCurve, tSat float32
+			if dark {
+				tLow = min(0.15+0.025*boost, 1.0)
+				tHigh = min(0.51+0.025*boost, 1.0)
+				tCurve = 2.0
+				tSat = 2.2
+			} else {
+				tLow = min(0.541+0.025*boost, 1.0)
+				tHigh = 1.0
+				tCurve = 1.2
+				tSat = 1.0
+			}
+			if clarityW > 0 {
+				tLow = tLow*(1.0-clarityW) + 0.125*clarityW
+				tHigh = tHigh*(1.0-clarityW) + 1.082*clarityW
+				tCurve = tCurve*(1.0-clarityW) + 1.0*clarityW
+				tSat = tSat*(1.0-clarityW) + 1.0*clarityW
+			}
+			gop.ToneLow, gop.ToneHigh, gop.ToneCurve, gop.Saturation = tLow, tHigh, tCurve, tSat
+			if g.Tint.A > 0 {
+				tint := g.Tint
+				a := float32(tint.A) / 255.0 * 0.88 * (1.0 + 0.1*boost)
+				if a > 1 {
+					a = 1
+				}
+				tint.A = clampByte(int(a*255.0 + 0.5))
+				gop.Tint = tint
+			}
 		}
-		// Subtle hover/active specular lift over the native glass so interactive
-		// state remains crisp on both macOS 26 and macOS 27.
-		if boost > 0 {
-			bodyClip := radius.rrect(rect).Push(ops)
-			liftA := clampByte(int(boost * 26))
-			paint.ColorOp{Color: color.NRGBA{R: 255, G: 255, B: 255, A: liftA}}.Add(ops)
-			paint.PaintOp{}.Add(ops)
-			bodyClip.Pop()
-		}
+		gop.Add(ops)
 		return
 	}
 

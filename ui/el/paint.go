@@ -384,6 +384,10 @@ func (e *engine) paintContent(n *Node) {
 	} else if st.glassStyle() != GlassNone && st.shadowVal() == nil && e.nativeGlassWindow() == nil {
 		e.paintGlassShadow(st, rect, radius)
 	}
+	if st.glassStyle() != GlassNone {
+		pressed := state != nil && state.click.Pressed()
+		e.paintGlass(st, rect, radius, n.interactive(), pressed)
+	}
 	// Elements that take input or report semantics get their own clip area;
 	// others do not, so their children can overflow them.
 	sem := hasSemantics(n)
@@ -705,7 +709,8 @@ func paintsOpaqueBox(st Style) bool {
 func (e *engine) paintBox(st Style, rect image.Rectangle, radius corners, interactive bool) {
 	ops := e.gtx.Ops
 	if st.glassStyle() != GlassNone {
-		e.paintGlass(st, rect, radius, interactive)
+		// Glass surface is already painted before the element's own clip so
+		// interactive press growth is not clipped by the resting bounds.
 	} else if g := st.sharedGradientVal(); g != nil {
 		gradientClip := radius.rrect(rect).Push(ops)
 		point := func(p f32.Point) f32.Point {
