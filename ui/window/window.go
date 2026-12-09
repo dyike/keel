@@ -32,6 +32,12 @@ type TrafficLightLayout struct {
 	Height, Left, OffsetY, Spacing float32
 }
 
+// SafeInsets holds the platform safe-area insets (status bar, notch, home
+// indicator) in dp. Populated on every frame; useful with EdgeToEdge.
+type SafeInsets struct {
+	Top, Bottom, Left, Right float32
+}
+
 // MenuDisplay selects how an installed application menu is shown in this window.
 type MenuDisplay uint8
 
@@ -74,6 +80,11 @@ type Options struct {
 	// Frameless hides the system title bar so the content can draw its own,
 	// e.g. a kit.TitleBar; the content then starts at the window's top edge.
 	Frameless bool
+	// EdgeToEdge renders Content across the full physical framebuffer on mobile
+	// (behind the status bar and home indicator) instead of shifting and
+	// shrinking the layout context by safe-area insets. Read the current insets
+	// via Window.SafeInsets().
+	EdgeToEdge bool
 	// TopMost keeps the window above ordinary application windows. It does not
 	// activate the application; use Raise when opening a resident launcher.
 	TopMost bool
@@ -102,6 +113,7 @@ type Window struct {
 	resizeSerial              sync.Mutex
 	size                      atomic.Uint64
 	lastSize                  image.Point
+	safeInsets                SafeInsets
 	win                       *gioapp.Window // nil in automation mode
 	virt                      *virtual       // non-nil in automation mode
 	opts                      Options
@@ -402,7 +414,25 @@ func (w *Window) run() {
 			accessibilityFocus(w, e.Config.Focused)
 		case gioapp.FrameEvent:
 			stats := beginFrameStats()
-			gtx := gioapp.NewContext(&ops, e)
+			w.safeInsets = SafeInsets{
+				Top:    float32(e.Insets.Top),
+				Bottom: float32(e.Insets.Bottom),
+				Left:   float32(e.Insets.Left),
+				Right:  float32(e.Insets.Right),
+			}
+			var gtx layout.Context
+			if w.opts.EdgeToEdge {
+				ops.Reset()
+				gtx = layout.Context{
+					Ops:         &ops,
+					Now:         e.Now,
+					Source:      e.Source,
+					Metric:      e.Metric,
+					Constraints: layout.Exact(e.Size),
+				}
+			} else {
+				gtx = gioapp.NewContext(&ops, e)
+			}
 			if w.virt != nil { // keep the shadow the same size as the window
 				w.virt.setSize(image.Pt(int(e.Metric.PxToDp(e.Size.X)), int(e.Metric.PxToDp(e.Size.Y))))
 			}
@@ -479,6 +509,9 @@ func (w *Window) layout(gtx core.C) {
 		w.opts.Overlay.Layout(o)
 	}
 }
+
+// SafeInsets returns the latest platform safe-area insets in dp.
+func (w *Window) SafeInsets() SafeInsets { return w.safeInsets }
 
 func (w *Window) destroy() {
 	accessibilityClose(w)
