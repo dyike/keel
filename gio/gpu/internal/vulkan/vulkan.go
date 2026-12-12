@@ -60,6 +60,7 @@ type Backend struct {
 	}
 
 	surfaces surfaceState
+	glass    glassPass
 	caps     driver.Features
 }
 
@@ -304,6 +305,7 @@ func (b *Backend) Release() {
 		vk.UnmapMemory(b.dev, b.staging.buf.mem)
 		buf.Release()
 	}
+	b.glass.release()
 	b.runDefers()
 	b.releaseSurfaces()
 	for _, rp := range b.passes {

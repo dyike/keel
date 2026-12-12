@@ -53,7 +53,10 @@ func (e *engine) nativeGlassWindow() core.NativeGlassControls {
 }
 
 func (e *engine) paintGlassShadow(st Style, rect image.Rectangle, radius corners) {
-	if rect.Empty() || st.glassStyle() == GlassNone || runtime.GOOS == "darwin" || runtime.GOOS == "ios" {
+	style := st.glassStyle()
+	if rect.Empty() || style == GlassNone ||
+		style == GlassBackdropBlur || style == GlassScrollEdgeSoft || style == GlassScrollEdgeHard ||
+		runtime.GOOS == "darwin" || runtime.GOOS == "ios" || runtime.GOOS == "android" || runtime.GOOS == "linux" {
 		return
 	}
 	shadowAlpha := uint8(24)
@@ -140,8 +143,9 @@ func (e *engine) paintGlass(st Style, rect image.Rectangle, radius corners, inte
 		}
 	}
 
-	// GPU backdrop-refracting Liquid Glass pass on Metal (macOS / iOS / iPadOS).
-	if runtime.GOOS == "darwin" || runtime.GOOS == "ios" {
+	// GPU backdrop-refracting Liquid Glass pass on Metal (macOS / iOS / iPadOS)
+	// and Vulkan (Android / Linux).
+	if runtime.GOOS == "darwin" || runtime.GOOS == "ios" || runtime.GOOS == "android" || runtime.GOOS == "linux" {
 		scale := e.gtx.Metric.PxPerDp
 		if scale <= 0 {
 			scale = 1
@@ -303,11 +307,50 @@ func (e *engine) paintGlass(st Style, rect image.Rectangle, radius corners, inte
 	topPt := f32.Pt(float32(rect.Min.X), float32(rect.Min.Y))
 	botPt := f32.Pt(float32(rect.Min.X), float32(rect.Max.Y))
 
+	// Non-Metal fallback for backdrop blur and scroll-edge scrims: draw a clean
+	// fade without card borders, specular sheen, or elevation shadows.
+	switch g.Style {
+	case GlassScrollEdgeSoft, GlassScrollEdgeHard, GlassBackdropBlur:
+		bodyClip := radius.rrect(rect).Push(ops)
+		base := g.Tint
+		if base.A == 0 {
+			base = theme.Bg
+			switch g.Style {
+			case GlassScrollEdgeSoft:
+				base.A = 230
+			case GlassScrollEdgeHard:
+				base.A = 210
+			default:
+				base.A = 180
+			}
+		}
+		if g.Style == GlassScrollEdgeSoft {
+			fade := base
+			fade.A = 0
+			paint.LinearGradientOp{Stop1: topPt, Stop2: botPt, Color1: base, Color2: fade}.Add(ops)
+			paint.PaintOp{}.Add(ops)
+		} else if g.Style == GlassBackdropBlur && g.MaskStart != g.MaskEnd {
+			startPt := f32.Pt(float32(rect.Min.X), float32(rect.Min.Y)+h*g.MaskStart)
+			endPt := f32.Pt(float32(rect.Min.X), float32(rect.Min.Y)+h*g.MaskEnd)
+			fade := base
+			fade.A = 0
+			paint.LinearGradientOp{Stop1: startPt, Stop2: endPt, Color1: base, Color2: fade}.Add(ops)
+			paint.PaintOp{}.Add(ops)
+		} else {
+			paint.ColorOp{Color: base}.Add(ops)
+			paint.PaintOp{}.Add(ops)
+		}
+		bodyClip.Pop()
+		return
+	}
+
 	// 2. Translucent glass body gradient.
 	bodyClip := radius.rrect(rect).Push(ops)
+	darkTint := g.Style != GlassProminent && g.Tint.A > 0 &&
+		int(g.Tint.R)*299+int(g.Tint.G)*587+int(g.Tint.B)*114 < 128*1000
 	var cTop, cBot color.NRGBA
-	switch g.Style {
-	case GlassProminent:
+	switch {
+	case g.Style == GlassProminent:
 		tint := g.Tint
 		if tint.A == 0 {
 			tint = theme.Primary
@@ -325,18 +368,32 @@ func (e *engine) paintGlass(st Style, rect image.Rectangle, radius corners, inte
 			B: clampByte(int(tint.B) - 10 + lift/2),
 			A: clampByte(192 + int(boost*24)),
 		}
-	case GlassClear:
+	case darkTint:
+		lift := int(boost * 18)
+		cTop = color.NRGBA{
+			R: clampByte(int(g.Tint.R) + 12 + lift),
+			G: clampByte(int(g.Tint.G) + 12 + lift),
+			B: clampByte(int(g.Tint.B) + 14 + lift),
+			A: clampByte(int(g.Tint.A) + int(boost*20)),
+		}
+		cBot = color.NRGBA{
+			R: clampByte(int(g.Tint.R) + lift/2),
+			G: clampByte(int(g.Tint.G) + lift/2),
+			B: clampByte(int(g.Tint.B) + lift/2),
+			A: clampByte(int(g.Tint.A) - 12 + int(boost*16)),
+		}
+	case g.Style == GlassClear:
 		if dark {
-			cTop = color.NRGBA{R: 255, G: 255, B: 255, A: clampByte(30 + int(boost*28))}
-			cBot = color.NRGBA{R: 255, G: 255, B: 255, A: clampByte(12 + int(boost*16))}
+			cTop = color.NRGBA{R: 255, G: 255, B: 255, A: clampByte(22 + int(boost*24))}
+			cBot = color.NRGBA{R: 255, G: 255, B: 255, A: clampByte(10 + int(boost*14))}
 		} else {
 			cTop = color.NRGBA{R: 255, G: 255, B: 255, A: clampByte(108 + int(boost*45))}
 			cBot = color.NRGBA{R: 255, G: 255, B: 255, A: clampByte(48 + int(boost*32))}
 		}
 	default: // GlassRegular
 		if dark {
-			cTop = color.NRGBA{R: 255, G: 255, B: 255, A: clampByte(46 + int(boost*32))}
-			cBot = color.NRGBA{R: 255, G: 255, B: 255, A: clampByte(22 + int(boost*18))}
+			cTop = color.NRGBA{R: 255, G: 255, B: 255, A: clampByte(26 + int(boost*22))}
+			cBot = color.NRGBA{R: 255, G: 255, B: 255, A: clampByte(14 + int(boost*14))}
 		} else {
 			cTop = color.NRGBA{R: 255, G: 255, B: 255, A: clampByte(176 + int(boost*40))}
 			cBot = color.NRGBA{R: 255, G: 255, B: 255, A: clampByte(108 + int(boost*34))}
@@ -345,11 +402,15 @@ func (e *engine) paintGlass(st Style, rect image.Rectangle, radius corners, inte
 	paint.LinearGradientOp{Stop1: topPt, Stop2: botPt, Color1: cTop, Color2: cBot}.Add(ops)
 	paint.PaintOp{}.Add(ops)
 
-	// Optional translucent tint wash on Regular/Clear glass.
-	if g.Style != GlassProminent && g.Tint.A > 0 {
+	// Optional translucent tint wash on Regular/Clear glass (skipped when darkTint already rendered it).
+	if g.Style != GlassProminent && !darkTint && g.Tint.A > 0 {
 		wash := g.Tint
-		if wash.A > 72 {
-			wash.A = 72
+		maxA := uint8(72)
+		if dark {
+			maxA = 36
+		}
+		if wash.A > maxA {
+			wash.A = maxA
 		}
 		paint.ColorOp{Color: wash}.Add(ops)
 		paint.PaintOp{}.Add(ops)
@@ -357,8 +418,8 @@ func (e *engine) paintGlass(st Style, rect image.Rectangle, radius corners, inte
 
 	// 3. Upper-lens curved specular sheen.
 	sheenAlpha := 82 + int(boost*44)
-	if dark {
-		sheenAlpha = 38 + int(boost*34)
+	if dark || darkTint {
+		sheenAlpha = 18 + int(boost*22)
 	}
 	if g.Style == GlassProminent {
 		sheenAlpha = 76 + int(boost*40)
@@ -415,9 +476,9 @@ func (e *engine) paintGlass(st Style, rect image.Rectangle, radius corners, inte
 	case g.Style == GlassProminent:
 		rimC1 = color.NRGBA{R: 255, G: 255, B: 255, A: clampByte(196 + int(boost*45))}
 		rimC2 = color.NRGBA{R: 255, G: 255, B: 255, A: clampByte(44 + int(boost*24))}
-	case dark:
-		rimC1 = color.NRGBA{R: 255, G: 255, B: 255, A: clampByte(128 + int(boost*64))}
-		rimC2 = color.NRGBA{R: 255, G: 255, B: 255, A: clampByte(28 + int(boost*20))}
+	case dark || darkTint:
+		rimC1 = color.NRGBA{R: 255, G: 255, B: 255, A: clampByte(64 + int(boost*36))}
+		rimC2 = color.NRGBA{R: 255, G: 255, B: 255, A: clampByte(16 + int(boost*16))}
 	default:
 		rimC1 = color.NRGBA{R: 255, G: 255, B: 255, A: clampByte(238 + int(boost*17))}
 		rimC2 = color.NRGBA{R: 15, G: 23, B: 42, A: clampByte(34 + int(boost*14))}

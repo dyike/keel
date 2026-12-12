@@ -1017,6 +1017,10 @@ func CreateSwapchain(pd PhysicalDevice, d Device, surf Surface, width, height in
 	if caps.supportedTransforms&C.VkSurfaceTransformFlagsKHR(trans) == 0 {
 		return nilSwapchain, nil, 0, errors.New("vulkan: VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR not supported")
 	}
+	usage := C.VkImageUsageFlags(C.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)
+	if caps.supportedUsageFlags&C.VkImageUsageFlags(C.VK_IMAGE_USAGE_TRANSFER_SRC_BIT) != 0 {
+		usage |= C.VK_IMAGE_USAGE_TRANSFER_SRC_BIT
+	}
 	inf := C.VkSwapchainCreateInfoKHR{
 		sType:            C.VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR,
 		surface:          surf,
@@ -1025,7 +1029,7 @@ func CreateSwapchain(pd PhysicalDevice, d Device, surf Surface, width, height in
 		imageColorSpace:  format.colorSpace,
 		imageExtent:      C.VkExtent2D{width: C.uint32_t(width), height: C.uint32_t(height)},
 		imageArrayLayers: 1,
-		imageUsage:       C.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
+		imageUsage:       usage,
 		imageSharingMode: C.VK_SHARING_MODE_EXCLUSIVE,
 		preTransform:     trans,
 		presentMode:      mode,

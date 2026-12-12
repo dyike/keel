@@ -22,6 +22,7 @@ import (
 type Backend struct {
 	funcs    *gl.Functions
 	surfaces surfaceState
+	glass    glassPass
 
 	clear      bool
 	glstate    glState
@@ -787,6 +788,7 @@ func glErr(f *gl.Functions) error {
 }
 
 func (b *Backend) Release() {
+	b.glass.release(b)
 	b.releaseSurfaces()
 	if b.sRGBFBO != nil {
 		b.sRGBFBO.Release()
