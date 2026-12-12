@@ -61,8 +61,9 @@ const (
 </resources>`
 	themesV21 = `<?xml version="1.0" encoding="utf-8"?>
 <resources>
-	<style name="Theme.GioApp" parent="android:style/Theme.NoTitleBar">
+	<style name="Theme.GioApp" parent="android:style/Theme.DeviceDefault.NoActionBar">
 		<item name="android:windowBackground">@android:color/white</item>
+		<item name="android:windowActionModeOverlay">true</item>
 
 		<item name="android:windowDrawsSystemBarBackgrounds">true</item>
 		<item name="android:navigationBarColor">#40000000</item>

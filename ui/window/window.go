@@ -423,12 +423,18 @@ func (w *Window) run() {
 			var gtx layout.Context
 			if w.opts.EdgeToEdge {
 				ops.Reset()
+				avail := e.Size
+				if e.Insets.Keyboard > 0 {
+					kbPx := e.Metric.Dp(e.Insets.Keyboard)
+					avail.Y = max(0, avail.Y-kbPx)
+					w.safeInsets.Bottom = 0
+				}
 				gtx = layout.Context{
 					Ops:         &ops,
 					Now:         e.Now,
 					Source:      e.Source,
 					Metric:      e.Metric,
-					Constraints: layout.Exact(e.Size),
+					Constraints: layout.Exact(avail),
 				}
 			} else {
 				gtx = gioapp.NewContext(&ops, e)

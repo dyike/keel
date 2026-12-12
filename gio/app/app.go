@@ -83,8 +83,12 @@ type ViewEvent interface {
 // system decoration such as translucent
 // system bars and software keyboards.
 type Insets struct {
-	// Values are in pixels.
+	// Values are in dp.
 	Top, Bottom, Left, Right unit.Dp
+	// Keyboard is the height of the software keyboard (IME) when visible,
+	// reported separately from Bottom so EdgeToEdge layouts can shrink
+	// above the keyboard while preserving full-bleed system bars.
+	Keyboard unit.Dp
 }
 
 // NewContext is shorthand for

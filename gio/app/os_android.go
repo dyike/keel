@@ -203,7 +203,7 @@ var gioView struct {
 }
 
 type pixelInsets struct {
-	top, bottom, left, right int
+	top, bottom, left, right, keyboard int
 }
 
 // AndroidViewEvent is sent whenever the Window's underlying Android view
@@ -593,13 +593,14 @@ func Java_org_gioui_GioView_onFocusChange(env *C.JNIEnv, class C.jclass, view C.
 }
 
 //export Java_org_gioui_GioView_onWindowInsets
-func Java_org_gioui_GioView_onWindowInsets(env *C.JNIEnv, class C.jclass, view C.jlong, top, right, bottom, left C.jint) {
+func Java_org_gioui_GioView_onWindowInsets(env *C.JNIEnv, class C.jclass, view C.jlong, top, right, bottom, left, keyboard C.jint) {
 	w := cgo.Handle(view).Value().(*window)
 	w.insets = pixelInsets{
-		top:    int(top),
-		bottom: int(bottom),
-		left:   int(left),
-		right:  int(right),
+		top:      int(top),
+		bottom:   int(bottom),
+		left:     int(left),
+		right:    int(right),
+		keyboard: int(keyboard),
 	}
 	w.draw(env, true)
 }
@@ -869,10 +870,11 @@ func (w *window) draw(env *C.JNIEnv, sync bool) {
 	ppdp := float32(w.dpi) * inchPrDp
 	dppp := unit.Dp(1.0 / ppdp)
 	insets := Insets{
-		Top:    unit.Dp(w.insets.top) * dppp,
-		Bottom: unit.Dp(w.insets.bottom) * dppp,
-		Left:   unit.Dp(w.insets.left) * dppp,
-		Right:  unit.Dp(w.insets.right) * dppp,
+		Top:      unit.Dp(w.insets.top) * dppp,
+		Bottom:   unit.Dp(w.insets.bottom) * dppp,
+		Left:     unit.Dp(w.insets.left) * dppp,
+		Right:    unit.Dp(w.insets.right) * dppp,
+		Keyboard: unit.Dp(w.insets.keyboard) * dppp,
 	}
 	w.processEvent(frameEvent{
 		FrameEvent: FrameEvent{

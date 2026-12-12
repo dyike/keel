@@ -474,9 +474,22 @@ public final class GioView extends SurfaceView implements Choreographer.FrameCal
 		postShowTextInput();
 	}
 
+	@Override public WindowInsets onApplyWindowInsets(WindowInsets insets) {
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+			if (nhandle != 0) {
+				android.graphics.Insets sys = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+				android.graphics.Insets ime = insets.getInsets(WindowInsets.Type.ime());
+				int bottom = Math.max(sys.bottom, ime.bottom);
+				onWindowInsets(nhandle, sys.top, sys.right, bottom, sys.left, ime.bottom);
+			}
+			return WindowInsets.CONSUMED;
+		}
+		return super.onApplyWindowInsets(insets);
+	}
+
 	@Override protected boolean fitSystemWindows(Rect insets) {
 		if (nhandle != 0) {
-			onWindowInsets(nhandle, insets.top, insets.right, insets.bottom, insets.left);
+			onWindowInsets(nhandle, insets.top, insets.right, insets.bottom, insets.left, 0);
 		}
 		return true;
 	}
@@ -599,7 +612,7 @@ public final class GioView extends SurfaceView implements Choreographer.FrameCal
 	static private native void onSurfaceDestroyed(long handle);
 	static private native void onSurfaceChanged(long handle, Surface surface);
 	static private native void onConfigurationChanged(long handle);
-	static private native void onWindowInsets(long handle, int top, int right, int bottom, int left);
+	static private native void onWindowInsets(long handle, int top, int right, int bottom, int left, int keyboard);
 	static public native void onLowMemory();
 	static private native void onTouchEvent(long handle, int action, int pointerID, int tool, float x, float y, float scrollX, float scrollY, int buttons, long time);
 	static private native void onKeyEvent(long handle, int code, int character, boolean pressed, long time);
