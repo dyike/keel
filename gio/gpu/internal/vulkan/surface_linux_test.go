@@ -52,6 +52,19 @@ func openTestVulkanBackend(t *testing.T) (*Backend, func()) {
 	}
 }
 
+func TestGlassScratchUsesOutputFormat(t *testing.T) {
+	b, cleanup := openTestVulkanBackend(t)
+	defer cleanup()
+	for _, size := range []int{32, 128} {
+		if !b.glass.ensureScratch(b, size, size) {
+			t.Fatalf("failed to allocate %dpx glass scratch textures", size)
+		}
+		if b.glass.texA.format != b.outFormat || b.glass.texB.format != b.outFormat {
+			t.Fatal("glass textures must match the output render pass")
+		}
+	}
+}
+
 func TestVulkanDMABufSupportAndYcbcrPipeline(t *testing.T) {
 	b, cleanup := openTestVulkanBackend(t)
 	defer cleanup()

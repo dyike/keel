@@ -318,7 +318,7 @@ func (b *Backend) Release() {
 }
 
 func (b *Backend) NewTexture(format driver.TextureFormat, width, height int, minFilter, magFilter driver.TextureFilter, bindings driver.BufferBinding) (driver.Texture, error) {
-	vkfmt := formatFor(format)
+	vkfmt := b.formatFor(format)
 	usage := vk.IMAGE_USAGE_TRANSFER_DST_BIT | vk.IMAGE_USAGE_TRANSFER_SRC_BIT
 	passLayout := vk.IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
 	if bindings&driver.BufferBindingTexture != 0 {
@@ -481,10 +481,7 @@ func (b *Backend) NewPipeline(desc driver.PipelineDesc) (driver.Pipeline, error)
 			Offset:   inp.Offset,
 		})
 	}
-	fmt := b.outFormat
-	if f := desc.PixelFormat; f != driver.TextureFormatOutput {
-		fmt = formatFor(f)
-	}
+	fmt := b.formatFor(desc.PixelFormat)
 	pass, err := vk.CreateRenderPass(b.dev, fmt, vk.ATTACHMENT_LOAD_OP_DONT_CARE,
 		vk.IMAGE_LAYOUT_UNDEFINED, vk.IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, nil)
 	if err != nil {
@@ -1248,8 +1245,10 @@ func (b *Backend) stagingBuffer(size int) (*Buffer, []byte, int) {
 	return b.staging.buf, mem, off
 }
 
-func formatFor(format driver.TextureFormat) vk.Format {
+func (b *Backend) formatFor(format driver.TextureFormat) vk.Format {
 	switch format {
+	case driver.TextureFormatOutput:
+		return b.outFormat
 	case driver.TextureFormatRGBA8:
 		return vk.FORMAT_R8G8B8A8_UNORM
 	case driver.TextureFormatSRGBA:
