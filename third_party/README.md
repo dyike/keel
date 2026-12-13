@@ -802,6 +802,8 @@ immediately, causing a use-after-free in `wlScrollWatch.close` on Linux.
   Devices without the interface draw a transparent pixel. Metal implements it
   with `newTextureWithDescriptor:iosurface:plane:` in BGRA8Unorm_sRGB through
   purego (`surface_darwin.go`), so no C was added.
+  iOS uses shared storage for these textures even when a simulator reports
+  non-unified memory. Selecting managed storage makes Metal abort at import.
 - Reason: Mirage decodes macOS's HEVC screen stream with VideoToolbox, whose
   output is an IOSurface. Each 4K frame was swizzled to RGBA, copied into tile
   images and uploaded: about 100 MB of memory traffic per frame at 40 frames a

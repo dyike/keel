@@ -4,6 +4,7 @@ package metal
 
 import (
 	"bytes"
+	"runtime"
 	"testing"
 	"unsafe"
 
@@ -83,7 +84,10 @@ func newTestSurface(t *testing.T, w, h int, fill func(x, y int) [4]byte) (surfac
 
 func TestSurfaceTextureSharesPixels(t *testing.T) {
 	b := testBackend(t)
-	if !b.unified {
+	if runtime.GOOS == "ios" {
+		// Exercise the simulator that reports a non-unified GPU.
+		b.unified = false
+	} else if !b.unified {
 		t.Skip("reads back shared storage; this GPU has its own memory")
 	}
 	const w, h = 37, 21

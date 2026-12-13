@@ -357,6 +357,8 @@ Wayland 后端在返回无效的 `WaylandViewEvent` 后，等调用方下一次�
   并释放上一张。不支持该接口的设备画一个透明像素。Metal 通过 purego
   （`surface_darwin.go`）以 BGRA8Unorm_sRGB 调用
   `newTextureWithDescriptor:iosurface:plane:` 实现，没有新增 C 代码。
+  iOS 用共享存储导入这类纹理。即使模拟器报告 GPU 内存不统一，也必须使用共享存储，
+  否则 Metal 会在导入时因不支持托管存储而终止进程。
 - 原因：Mirage 用 VideoToolbox 解码 macOS 的 HEVC 屏幕流，解码输出就是
   IOSurface。原先每个 4K 帧要转成 RGBA、复制进 tile 图片再上传，每秒 40 帧时
   每帧约 100 MB 内存读写。surface 纹理直接共用解码器的内存。测试覆盖每个画面

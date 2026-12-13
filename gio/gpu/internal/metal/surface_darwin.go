@@ -38,7 +38,8 @@ func surfaceTexture(dev, surface, width, height uintptr, unified bool) uintptr {
 	uploadSend(desc, "setHeight:", height)
 	uploadSend(desc, "setUsage:", textureUsageRead)
 	storage := uintptr(1) // managed: the surface's memory is the CPU's
-	if unified {
+	// iOS has no managed storage, even on simulators reporting non-unified memory.
+	if runtime.GOOS == "ios" || unified {
 		storage = 0 // shared
 	}
 	uploadSend(desc, "setStorageMode:", storage)
