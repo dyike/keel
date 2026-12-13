@@ -284,6 +284,7 @@ const (
 	VK_SHIFT   = 0x10
 
 	VK_BACK   = 0x08
+	VK_INSERT = 0x2d
 	VK_DELETE = 0x2e
 	VK_DOWN   = 0x28
 	VK_END    = 0x23

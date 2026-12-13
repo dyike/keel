@@ -65,3 +65,11 @@ func TestDispatchKey(t *testing.T) {
 		t.Error("A does not repeat")
 	}
 }
+
+func TestNavigationKeys(t *testing.T) {
+	for sym, want := range map[uint32]key.Name{0xff63: "Insert", 0xff9e: "Insert", 0xff9a: key.NamePageUp, 0xff9b: key.NamePageDown} {
+		if got, ok := convertKeysym(sym); !ok || got != want {
+			t.Errorf("keysym %#x: got %q, want %q", sym, got, want)
+		}
+	}
+}

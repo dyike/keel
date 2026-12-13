@@ -35,6 +35,7 @@ Keel 自带它绘制界面所用的库的副本，这样可以直接修复和优
   以及 Linux/FreeBSD X11 Vulkan；并在 Vulkan 后端连续 4 帧未超过 2 MiB
   staging 用量时释放超大临时 staging 缓冲，避免大图上传后长期占住宿主机可见显存。
 
+- 桌面端补充 Insert 键映射，XKB 补充数字键盘的上下翻页键，供终端和远程桌面转发实体按键。
 - Wayland 默认优先 Vulkan、跨窗口共享 Vulkan 设备与光标主题懒加载
   （`gio/app`、`gio/internal/vk`）：Wayland 下的 `(*window).NewContext`
   现在优先尝试 Vulkan，在硬件 Vulkan 不可用或失败时自动回退到 EGL/OpenGL

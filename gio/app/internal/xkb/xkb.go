@@ -251,6 +251,7 @@ const (
 	xkbKeyHome        = 0xff50
 	xkbKeyEnd         = 0xff57
 	xkbKeyBackSpace   = 0xff08
+	xkbKeyInsert      = 0xff63
 	xkbKeyDelete      = 0xffff
 	xkbKeyPageUp      = 0xff55
 	xkbKeyPageDown    = 0xff56
@@ -401,18 +402,15 @@ func convertKeysym(s uint32) (key.Name, bool) {
 	case xkbKeyKPDown:
 		n = key.NameDownArrow
 	case xkbKeyKPPrior:
-		// not supported
-		return "", false
+		n = key.NamePageUp
 	case xkbKeyKPNext:
-		// not supported
-		return "", false
+		n = key.NamePageDown
 	case xkbKeyKPEnd:
 		n = key.NameEnd
 	case xkbKeyKPBegin:
 		n = key.NameHome
-	case xkbKeyKPInsert:
-		// not supported
-		return "", false
+	case xkbKeyInsert, xkbKeyKPInsert:
+		n = key.NameInsert
 	case xkbKeyKPDelete:
 		n = key.NameDeleteForward
 	case xkbKeyKPMultiply:

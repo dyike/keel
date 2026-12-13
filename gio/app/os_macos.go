@@ -71,6 +71,7 @@ const (
 	nsF10FunctionKey        = 0xF70D
 	nsF11FunctionKey        = 0xF70E
 	nsF12FunctionKey        = 0xF70F
+	nsInsertFunctionKey     = 0xF727
 	nsDeleteFunctionKey     = 0xF728
 	nsHomeFunctionKey       = 0xF729
 	nsEndFunctionKey        = 0xF72B
@@ -831,6 +832,8 @@ func convertCommandKey(k rune) (key.Name, bool) {
 		n = key.NameEnd
 	case '\x7f', '\b':
 		n = key.NameDeleteBackward
+	case nsInsertFunctionKey:
+		n = key.NameInsert
 	case nsDeleteFunctionKey:
 		n = key.NameDeleteForward
 	case '\t', 0x19:

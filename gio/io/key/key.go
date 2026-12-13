@@ -196,6 +196,7 @@ const (
 	NameHome           Name = "⇱"
 	NameEnd            Name = "⇲"
 	NameDeleteBackward Name = "⌫"
+	NameInsert         Name = "Insert"
 	NameDeleteForward  Name = "⌦"
 	NamePageUp         Name = "⇞"
 	NamePageDown       Name = "⇟"

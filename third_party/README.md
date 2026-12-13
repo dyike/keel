@@ -53,6 +53,7 @@ the prefixes above (see [docs/single-module.md](../docs/single-module.md)).
   frames so temporary large image uploads do not stay pinned for the window's
   lifetime.
 
+- Dispatch Insert on all desktop backends and keypad Page Up/Down on XKB so terminal and remote desktop clients can forward these physical keys.
 - Wayland Vulkan-first backend, shared Vulkan device and lazy cursor loading
   (`gio/app`, `gio/internal/vk`): `(*window).NewContext` on Wayland now tries
   Vulkan before EGL/OpenGL and falls back to EGL when hardware Vulkan is
