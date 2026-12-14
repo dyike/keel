@@ -1,19 +1,28 @@
 package window
 
-// HapticStyle selects a tactile feedback intensity on platforms with haptic
-// hardware (iOS Taptic Engine, macOS Force Touch trackpads).
-type HapticStyle uint8
+// HapticStyle selects the tactile feedback intensity or semantics for
+// TriggerHaptic.
+type HapticStyle int
 
 const (
-	HapticSelection HapticStyle = iota
-	HapticLight
+	// HapticLight triggers a subtle impact tap.
+	HapticLight HapticStyle = iota
+	// HapticMedium triggers a standard impact tap.
 	HapticMedium
+	// HapticHeavy triggers a strong impact tap.
 	HapticHeavy
+	// HapticSelection triggers a selection-change tick.
+	HapticSelection
 )
 
-// Haptic triggers native tactile feedback when supported by the current
-// platform and hardware. It is safe to call from any goroutine and is a no-op
-// on platforms without haptic feedback.
-func Haptic(style HapticStyle) {
-	platformHaptic(style)
+// HapticSupported reports whether TriggerHaptic produces tactile feedback on
+// the current platform.
+func HapticSupported() bool { return platformHapticSupported() }
+
+// TriggerHaptic plays a short native tactile feedback pulse when supported.
+// On unsupported platforms or headless test runs it is a no-op.
+func TriggerHaptic(style HapticStyle) {
+	if !offScreen() {
+		platformTriggerHaptic(style)
+	}
 }
