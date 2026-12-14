@@ -83,7 +83,8 @@ func (c *cli) buildIOS(dir string, cfg *Config, icons *iconSet, outDir, main, ar
 	if err := c.mkdir(app); err != nil {
 		return err
 	}
-	goArgs := []string{"build", c.trimFlag(), "-ldflags", c.ldflags(appIDFlag(cfg))}
+	goArgs := append([]string{"build", c.trimFlag()}, c.tagArgs()...)
+	goArgs = append(goArgs, "-ldflags", c.ldflags(appIDFlag(cfg)))
 	if !device {
 		modfile := filepath.Join(work, "go.mod")
 		if c.dryRun {

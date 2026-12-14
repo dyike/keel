@@ -88,7 +88,7 @@ func (c *cli) build(args []string) error {
 	case "js", "web":
 		// osusergo: os/user has no js/wasm implementation, and Gio's font
 		// scan imports it (see docs/web.md).
-		return c.gogio(dir, c.trimEnv(), "-target", "js", "-tags", "osusergo", "-ldflags", c.ldflags(""), "-o", filepath.Join(outDir, "web"), main)
+		return c.gogio(dir, c.trimEnv(), append(append([]string{"-target", "js"}, c.tagArgs("osusergo")...), "-ldflags", c.ldflags(""), "-o", filepath.Join(outDir, "web"), main)...)
 	}
 	return fmt.Errorf("unknown target %q: use darwin, windows, linux, js, android or ios", *target)
 }
@@ -118,8 +118,11 @@ func (c *cli) buildDarwin(dir string, cfg *Config, icons *iconSet, outDir, main,
 	if err := writePNG(iconPath, mac); err != nil {
 		return err
 	}
-	if err := c.gogio(dir, c.trimEnv(), "-target", "macos", "-arch", arch,
-		"-appid", cfg.AppID, "-version", cfg.fourPart(), "-icon", iconPath, "-ldflags", c.ldflags(""), "-o", app, main); err != nil {
+	darwinArgs := []string{"-target", "macos", "-arch", arch,
+		"-appid", cfg.AppID, "-version", cfg.fourPart(), "-icon", iconPath}
+	darwinArgs = append(darwinArgs, c.tagArgs()...)
+	darwinArgs = append(darwinArgs, "-ldflags", c.ldflags(""), "-o", app, main)
+	if err := c.gogio(dir, c.trimEnv(), darwinArgs...); err != nil {
 		return err
 	}
 	if err := c.writeInfoPlist(app, cfg); err != nil {
@@ -181,8 +184,9 @@ func (c *cli) buildWindows(dir string, cfg *Config, icons *iconSet, outDir, main
 				return err
 			}
 		}
-		err := c.command(dir, []string{"GOOS=windows", "GOARCH=" + arch, "CGO_ENABLED=0"},
-			"go", "build", c.trimFlag(), "-ldflags", c.ldflags("-H=windowsgui"), "-o", exe, main)
+		winArgs := append([]string{"build", c.trimFlag()}, c.tagArgs()...)
+		winArgs = append(winArgs, "-ldflags", c.ldflags("-H=windowsgui"), "-o", exe, main)
+		err := c.command(dir, []string{"GOOS=windows", "GOARCH=" + arch, "CGO_ENABLED=0"}, "go", winArgs...)
 		os.Remove(syso)
 		if err != nil {
 			return err
@@ -247,7 +251,9 @@ func (c *cli) buildLinux(dir string, cfg *Config, icons *iconSet, outDir, main, 
 	if arch != "" {
 		env = []string{"GOARCH=" + arch}
 	}
-	if err := c.command(dir, env, "go", "build", c.trimFlag(), "-ldflags", c.ldflags(appIDFlag(cfg)), "-o", filepath.Join(dist, cfg.Binary), main); err != nil {
+	linuxArgs := append([]string{"build", c.trimFlag()}, c.tagArgs()...)
+	linuxArgs = append(linuxArgs, "-ldflags", c.ldflags(appIDFlag(cfg)), "-o", filepath.Join(dist, cfg.Binary), main)
+	if err := c.command(dir, env, "go", linuxArgs...); err != nil {
 		return err
 	}
 	if c.dryRun {
@@ -382,4 +388,17 @@ func (c *cli) trimEnv() []string {
 		return []string{"GOFLAGS=-trimpath"}
 	}
 	return nil
+}
+
+// tagArgs returns -tags for go build / gogio. Release builds add noautomation
+// to strip development reload and agent socket server code; -debug keeps them.
+func (c *cli) tagArgs(extra ...string) []string {
+	tags := append([]string(nil), extra...)
+	if c.release {
+		tags = append(tags, "noautomation")
+	}
+	if len(tags) == 0 {
+		return nil
+	}
+	return []string{"-tags", strings.Join(tags, ",")}
 }

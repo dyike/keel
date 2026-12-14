@@ -4,10 +4,11 @@ package main
 
 import (
 	"fmt"
-	"html/template"
+	"html"
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"github.com/dyike/keel/ui/theme"
 	"github.com/dyike/keel/ui/window"
@@ -51,7 +52,7 @@ func renderMatrix(dir string) error {
 	if err != nil {
 		return err
 	}
-	err = matrixHTML.Execute(f, images)
+	_, err = f.WriteString(renderMatrixHTML(images))
 	closeErr := f.Close()
 	if err != nil {
 		return err
@@ -59,7 +60,17 @@ func renderMatrix(dir string) error {
 	return closeErr
 }
 
-var matrixHTML = template.Must(template.New("matrix").Parse(`<!doctype html><meta charset="utf-8"><title>Keel component matrix</title>
+func renderMatrixHTML(images []matrixImage) string {
+	var b strings.Builder
+	b.WriteString(`<!doctype html><meta charset="utf-8"><title>Keel component matrix</title>
 <style>body{font:14px system-ui;background:#ddd}main{display:flex;flex-wrap:wrap;gap:16px}figure{margin:0}img{width:320px;height:auto;display:block}figcaption{padding:8px 0}</style>
 <h1>Keel component matrix</h1><p>Reduced-motion first-frame screenshots; inspect interactions separately. Each image links to its full resolution.</p><main>
-{{range .}}<figure><figcaption>{{.Name}}</figcaption><a href="{{.File}}"><img loading="lazy" src="{{.File}}" alt="{{.Name}}"></a></figure>{{end}}</main>`))
+`)
+	for _, img := range images {
+		name := html.EscapeString(img.Name)
+		file := html.EscapeString(img.File)
+		fmt.Fprintf(&b, `<figure><figcaption>%s</figcaption><a href="%s"><img loading="lazy" src="%s" alt="%s"></a></figure>`, name, file, file, name)
+	}
+	b.WriteString(`</main>`)
+	return b.String()
+}

@@ -1,3 +1,5 @@
+//go:build !noautomation
+
 package window
 
 import (

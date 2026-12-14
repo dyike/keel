@@ -29,7 +29,7 @@ Window: open, close, bring to front (including activation token), window shortcu
 - **Dependencies**: `core`, `theme`, `internal/appicon` (icon shape, shared with scaffolding), `ui/internal/appkit` (AppKit through purego, macOS only, no cgo), and `jezek/xgb` (X11 activation) and libwayland-client on Linux, reached through `ui/internal/wayland` (purego, no cgo) on the connection Gio opened. Does not rely on `el`, `kit`: the window only recognizes the `core.Widget` interface, and the system preferences are handed over to el through `theme`.
 - **Used by**: Application code. `cmd/keel-mcp` drives it through the socket protocol and does not reference its code.
 
-When the environment variable `KEEL_AUTOMATION=1` (or socket path) is set to start the application, each window will have an additional shadow window for Agent operations; the real window will be displayed as usual, and the Agent's operations will be reflected on the screen in real time. Adding `KEEL_HEADLESS=1` will not display the window, see [Agent end-to-end test](../../docs/automation.md).
+When the environment variable `KEEL_AUTOMATION=1` (or socket path) is set to start the application, each window will have an additional shadow window for Agent operations; the real window will be displayed as usual, and the Agent's operations will be reflected on the screen in real time. Adding `KEEL_HEADLESS=1` will not display the window, see [Agent end-to-end test](../../docs/automation.md). Building with `-tags noautomation` (enabled automatically by `keel build` release builds, disabled with `-debug`) omits the automation socket server, shadow window and development reload hooks, dropping `net` from `ui/window` (~600 KB smaller).
 
 ```go
 window.Open(window.Options{Title: "Hello", Content: page})

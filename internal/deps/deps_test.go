@@ -30,6 +30,7 @@ var allowed = map[string][]string{
 	"ui/plot":                   {"ui/core", "ui/theme", "ui/internal/loop"},
 	"ui/motion":                 {"ui/internal/animation", "ui/el", "ui/core", "ui/theme", "ui/locale", "ui/internal/loop", "ui/internal/editorstyle", "ui/internal/inputcontent"},
 	"ui/highlight":              {"ui/core", "ui/internal/loop", "ui/internal/codehighlight"},
+	"ui/highlight/common":       {"ui/core", "ui/internal/loop", "ui/internal/codehighlight"},
 	"ui/highlight/golang":       {"ui/core", "ui/internal/loop", "ui/internal/codehighlight"},
 	"ui/internal/codehighlight": {"ui/core", "ui/internal/loop"},
 	"ui/netimage":               {"ui/core", "ui/internal/loop"},

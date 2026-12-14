@@ -44,6 +44,12 @@ the prefixes above (see [docs/single-module.md](../docs/single-module.md)).
 
 ## Patches
 
+- `gio/gpu`, `gio/app`: exclude OpenGL backend registration on default `darwin`/`ios`
+  Metal builds (`backend_opengl.go` now builds under `!noopengl && ((!darwin && !ios) || nometal)`),
+  and replace `golang.org/x/net/idna` in `newURLEvent` with a zero-dependency RFC 3492
+  Punycode decoder (`gio/app/punycode.go`). Covered by `gio/gpu/backend_noopengl_test.go`,
+  `gio/app/punycode_test.go` and `internal/deps/binary_test.go`.
+
 - Cross-platform shared GPU devices and Vulkan staging trim (`gio/app`,
   `gio/gpu/internal/vulkan`): extend reference-counted GPU device sharing from
   Wayland to Windows D3D11 (shared `ID3D11Device`/`ID3D11DeviceContext` with

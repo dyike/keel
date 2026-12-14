@@ -14,4 +14,4 @@ import _ "github.com/dyike/keel/ui/highlight"
 
 要换别的高亮实现，实现 `core.Highlighter` 并调用 `core.SetHighlighter`。
 
-仅需 Go 的应用可改用 `ui/highlight/golang`：包含 Go、Go 文本模板和纯文本，沿用相同的 token 转换和配色，其他语言显示为无颜色文本。本入口仍提供完整语言支持。
+仅需 Go 的应用可改用 `ui/highlight/golang`；需要常见编程语言、标记与配置格式（16 种高频语言，比全量注册表小约 3–4 MB）可改用 `ui/highlight/common`。二者均沿用相同的 token 转换和配色，未收录语言显示为无颜色文本。本入口仍提供完整语言支持。

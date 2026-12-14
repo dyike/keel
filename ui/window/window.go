@@ -529,7 +529,7 @@ func (w *Window) destroy() {
 		if automating() {
 			// Give the automation server time to answer the request that
 			// closed the window, and AppKit time to finish tearing it down.
-			time.AfterFunc(500*time.Millisecond, func() { os.Remove(auto.addr); Quit() })
+			time.AfterFunc(500*time.Millisecond, func() { removeAutomationSocket(); Quit() })
 			return
 		}
 		Quit()

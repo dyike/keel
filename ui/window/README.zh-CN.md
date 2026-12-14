@@ -29,7 +29,7 @@
 - **依赖**：`core`、`theme`、`internal/appicon`（图标形状，和脚手架共用）、`ui/internal/appkit`（通过 purego 调 AppKit，仅 macOS，不用 cgo），以及 Linux 上的 `jezek/xgb`（X11 激活）和 libwayland-client（经 `ui/internal/wayland` 通过 purego 调用，不用 cgo，用 Gio 打开的连接）。不依赖 `el`、`kit`：窗口只认 `core.Widget` 接口，系统偏好经 `theme` 交给 el。
 - **被谁依赖**：应用代码。`cmd/keel-mcp` 通过 socket 协议驱动它，不引用它的代码。
 
-设置环境变量 `KEEL_AUTOMATION=1`（或 socket 路径）启动应用时，每个窗口会多一个影子窗口，供 Agent 操作；真实窗口照常显示，Agent 的操作会实时反映在屏幕上。再加 `KEEL_HEADLESS=1` 则不显示窗口，见 [Agent 端到端测试](../../docs/automation.zh-CN.md)。
+设置环境变量 `KEEL_AUTOMATION=1`（或 socket 路径）启动应用时，每个窗口会多一个影子窗口，供 Agent 操作；真实窗口照常显示，Agent 的操作会实时反映在屏幕上。再加 `KEEL_HEADLESS=1` 则不显示窗口，见 [Agent 端到端测试](../../docs/automation.zh-CN.md)。使用 `-tags noautomation` 构建（`keel build` 发布构建默认启用，传 `-debug` 可保留）会裁掉自动化 socket 服务、影子窗口与开发期热重载，从 `ui/window` 中移除 `net` 依赖（约减少 600 KB 包体）。
 
 ```go
 window.Open(window.Options{Title: "Hello", Content: page})

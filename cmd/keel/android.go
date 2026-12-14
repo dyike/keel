@@ -109,10 +109,13 @@ func (c *cli) buildAndroid(dir string, cfg *Config, icons *iconSet, outDir, main
 	}
 	apk := filepath.Join(base, cfg.Binary+".apk")
 	env := append(c.trimEnv(), "ANDROID_HOME="+androidSDK())
-	if err := c.gogio(dir, env, "-target", "android", "-arch", arches,
+	androidArgs := []string{"-target", "android", "-arch", arches,
 		"-minsdk", fmt.Sprint(cfg.androidMinimumSDK()), "-targetsdk", fmt.Sprint(cfg.androidTargetSDK()),
 		"-appid", cfg.AppID, "-name", cfg.Name, "-version", cfg.fourPart(), "-icon", icon,
-		"-signkey", key, "-signpass", "android", "-ldflags", c.ldflags(appIDFlag(cfg)), "-o", apk, main); err != nil {
+		"-signkey", key, "-signpass", "android"}
+	androidArgs = append(androidArgs, c.tagArgs()...)
+	androidArgs = append(androidArgs, "-ldflags", c.ldflags(appIDFlag(cfg)), "-o", apk, main)
+	if err := c.gogio(dir, env, androidArgs...); err != nil {
 		return err
 	}
 	c.done(apk)

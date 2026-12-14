@@ -4,7 +4,6 @@ package app
 
 import (
 	"github.com/dyike/keel/gio/io/event"
-	"golang.org/x/net/idna"
 	"image"
 	"net/url"
 	"os"
@@ -191,7 +190,7 @@ func newURLEvent(rawurl string) (URLEvent, error) {
 	if err != nil {
 		return URLEvent{}, err
 	}
-	u.Host, err = idna.Punycode.ToUnicode(u.Hostname())
+	u.Host, err = punycodeToUnicode(u.Hostname())
 	if err != nil {
 		return URLEvent{}, err
 	}

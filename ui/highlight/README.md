@@ -14,4 +14,4 @@ import _ "github.com/dyike/keel/ui/highlight"
 
 To change to another highlighting implementation, implement `core.Highlighter` and call `core.SetHighlighter`.
 
-For Go-only applications, import `ui/highlight/golang` instead. It includes Go, Go text templates and plain text, with the same token conversion and styles; other languages are uncolored. The full provider here is unchanged.
+For Go-only applications, import `ui/highlight/golang` instead. For common programming, markup and config languages (16 languages, ~3–4 MB smaller than the full registry), import `ui/highlight/common`. Both use the same token conversion and styles; unknown languages are uncolored. The full provider here is unchanged.

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Unlicense OR MIT
 
-//go:build noopengl
+//go:build noopengl || ((darwin || ios) && !nometal)
 
 package gpu
 
@@ -12,7 +12,7 @@ import (
 
 func TestNoOpenGLRegistration(t *testing.T) {
 	if driver.NewOpenGLDevice != nil {
-		t.Fatal("noopengl still registers the GL backend")
+		t.Fatal("OpenGL backend should not be registered")
 	}
 	if g, err := New(OpenGL{}); err == nil || g != nil {
 		t.Fatalf("disabled backend: gpu=%v err=%v", g, err)

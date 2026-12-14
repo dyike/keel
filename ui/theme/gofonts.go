@@ -4,25 +4,15 @@ import (
 	"sync"
 
 	"github.com/dyike/keel/gio/font"
-	"github.com/dyike/keel/gio/font/gofont"
-	"golang.org/x/image/font/gofont/gobold"
-	"golang.org/x/image/font/gofont/goitalic"
-	"golang.org/x/image/font/gofont/gomono"
-	"golang.org/x/image/font/gofont/gomonobold"
 )
 
 // fallbackFaces include Android CJK faces and the Go fonts used when the
 // system has none of the families in Face or MonoFace.
-// Gio's gofont.Collection has 14 faces (medium, small caps and more) and
-// adds about 2 MB to every binary; the shaper synthesizes the rest.
+// Desktop platforms with guaranteed system sans/mono families (macOS, Windows)
+// keep only Go Regular as a final safety net to save ~646 KB per binary;
+// other targets (Linux, WASM, mobile) keep the 5-face subset.
 var fallbackFaces = sync.OnceValue(func() []font.FontFace {
-	faces := append(platformFaces(), gofont.Regular()...)
-	// Compiled in, so their bytes never change: parse them in place.
-	parsed, err := parseFaces(func(font.Font) bool { return true }, [][]byte{gobold.TTF, goitalic.TTF, gomono.TTF, gomonobold.TTF})
-	if err != nil {
-		panic(err) // the fonts are compiled in
-	}
-	faces = append(faces, parsed...)
+	faces := append(platformFaces(), bundledGoFonts()...)
 	return faces[:len(faces):len(faces)]
 })
 

@@ -28,6 +28,12 @@ Keel 自带它绘制界面所用的库的副本，这样可以直接修复和优
 
 ## 补丁
 
+- `gio/gpu`、`gio/app`：在 `darwin`/`ios` 默认 Metal 构建中排除 OpenGL 后端注册
+  （`backend_opengl.go` 改为 `!noopengl && ((!darwin && !ios) || nometal)`），并用零依赖的
+  纯 Go RFC 3492 Punycode 解码器（`gio/app/punycode.go`）替代 `newURLEvent` 中对
+  `golang.org/x/net/idna` 的依赖，减少二进制体积。测试见 `gio/gpu/backend_noopengl_test.go`、
+  `gio/app/punycode_test.go` 与 `internal/deps/binary_test.go`。
+
 - 跨平台共享 GPU 设备与 Vulkan staging 缓冲回收（`gio/app`、
   `gio/gpu/internal/vulkan`）：将引用计数 GPU 设备共享从 Wayland 推广到
   Windows D3D11（共享 `ID3D11Device`/`ID3D11DeviceContext`，配合互斥锁与

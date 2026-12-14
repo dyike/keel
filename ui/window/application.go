@@ -59,7 +59,7 @@ func Quit() {
 	go func() {
 		runApplicationCleanup()
 		if automating() {
-			os.Remove(auto.addr)
+			removeAutomationSocket()
 		}
 		os.Exit(0)
 	}()
