@@ -16,6 +16,7 @@ github.com/dyike/keel
 │   ├── el/               GPUI Styles: views, chained style elements, flexbox
 │   ├── plot/             Public scale, graph layout and instant drawing
 │   ├── motion/           Experimental declarative animation primitives
+│   ├── video/            Offline frame rendering and video export
 │   ├── kit/              Components: Button, Input, Table, Dialog, Chart... (one component, one file)
 │   ├── window/           Window: Open, Main, shortcut keys, screenshot
 │   │   └── windowtest/   Tests of application views in memory: find by text, click, type
@@ -65,6 +66,7 @@ ui:
   plot ─────────────┤
   window ───────────┤
                     └──► core
+  video ────────────► core, theme
 
   theme、locale ──► internal/loop（Notify all windows to redraw when switching themes or languages)
   el ──► internal/editorstyle（input box drawing)
@@ -110,6 +112,7 @@ These rules are enforced by the test of `internal/deps`: it writes the packages 
 | `ui/base` | Component behavior: keyboard navigation, initial jump, multi-select, open state | Any drawing, color, Keel dependency other than Gio |
 | `ui/plot` | Scale bar, stacked/pie chart layout, instant drawing basics | Finished charts, input processing, window management |
 | `ui/motion` | Experimental frame-time animation values, transitions and visual transforms | Components, window management, native timers |
+| `ui/video` | Frame clocks, composition, procedural effects, offscreen rendering and MP4 export | Application storyboards, window management, screen recording |
 | `ui/kit` | el and base based components | Gio input and overlay infrastructure, window management |
 | `ui/window` | Things bound to the window: life cycle, shortcut keys, root view, screenshots | Specific components |
 | `ui/window/windowtest` | `testing.TB` helpers over `window.OpenHeadless` for application tests | Anything an application cannot do through visible elements |

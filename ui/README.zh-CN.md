@@ -12,6 +12,7 @@
 | [base](base/README.zh-CN.md) | 组件行为，不含外观：键盘导航、首字母跳转、多选、打开状态 | 无 |
 | [el](el/README.zh-CN.md) | GPUI 风格：视图 + 链式样式元素 + flexbox | core、theme、locale |
 | [kit](kit/README.zh-CN.md) | 组件：按钮、表单、表格、浮层、应用外壳、图表 | base、el、core、theme、locale |
+| [video](video/README.zh-CN.md) | 固定帧率离屏渲染和 MP4 导出 | core, theme |
 | [window](window/README.zh-CN.md) | 窗口：`Open`、`Main`、快捷键、截图 | core、theme |
 | [markdown](markdown/README.zh-CN.md) | Markdown 渲染，针对 AI 流式输出优化 | el、core、theme、locale |
 

@@ -16,6 +16,7 @@ github.com/dyike/keel
 │   ├── el/               GPUI 风格：视图、链式样式元素、flexbox
 │   ├── plot/             公共比例尺、图形布局与即时绘图
 │   ├── motion/           实验性的声明式动效基础能力
+│   ├── video/            离屏逐帧渲染和视频导出
 │   ├── kit/              组件：Button、Input、Table、Dialog、Chart …（一个组件一个文件）
 │   ├── window/           窗口：Open、Main、快捷键、截图
 │   │   └── windowtest/   在内存中测试应用视图：按文字查找、点击、输入
@@ -65,6 +66,7 @@ ui:
   plot ─────────────┤
   window ───────────┤
                     └──► core
+  video ────────────► core, theme
 
   theme、locale ──► internal/loop（切换主题或语言时通知所有窗口重绘）
   el ──► internal/editorstyle（输入框绘制）
@@ -110,6 +112,7 @@ Gio 和 go-text 是 Keel 根模块内的普通包，分别通过 `github.com/dyi
 | `ui/base` | 组件的行为：键盘导航、首字母跳转、多选、打开状态 | 任何绘制、颜色、Gio 以外的 Keel 依赖 |
 | `ui/plot` | 比例尺、堆叠/饼图布局、即时绘图基础件 | 成品图表、输入处理、窗口管理 |
 | `ui/motion` | 实验性的帧时间动画值、过渡和视觉变换 | 组件、窗口管理、原生定时器 |
+| `ui/video` | 帧时钟、图层合成、程序化特效、离屏绘制与 MP4 导出 | 业务分镜、窗口管理、屏幕录制 |
 | `ui/kit` | 基于 el 和 base 的组件 | Gio 输入和浮层基础设施、窗口管理 |
 | `ui/window` | 与窗口绑定的东西：生命周期、快捷键、根视图、截图 | 具体组件 |
 | `ui/window/windowtest` | 基于 `window.OpenHeadless` 的 `testing.TB` 辅助，供应用测试 | 应用无法通过可见元素完成的操作 |

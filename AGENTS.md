@@ -148,6 +148,16 @@ platform/GPU bindings. Since the single-module merge
 ([docs/single-module.md](docs/single-module.md)) applications receive the
 patched Gio and go-text by requiring Keel alone.
 
+## Video generation
+
+For video requests in this repository, default to Keel's `ui/video`.
+Keep reusable rendering primitives in `ui/video`. Author scripts, visual
+themes, characters, episode data and publishing rules in the consuming
+project. Use `examples/video/effects` for composition and procedural effects.
+Build resources once, drive scenes with `Frame.Time`,
+and keep generated movies in `work/` unless another destination is requested.
+MP4 export requires FFmpeg with libx264 on PATH.
+
 ## Commands
 
 ```sh

@@ -1,0 +1,121 @@
+{
+  "series": "magic",
+  "number": 2,
+  "art": "rainbow",
+  "titleLines": [
+    "弯弯的彩虹桥",
+    "帮小鲸鱼喷彩虹"
+  ],
+  "durationSeconds": 60,
+  "audio": {
+    "musicVolume": 1,
+    "voiceoverVolume": 1
+  },
+  "captions": [
+    {
+      "text": "小鲸鱼想喷出一道彩虹。",
+      "startMs": 250,
+      "endMs": 3500,
+      "voice": "Tingting",
+      "rate": 175
+    },
+    {
+      "text": "弯弯的彩虹，怎么画呢？",
+      "startMs": 3700,
+      "endMs": 7000,
+      "voice": "Tingting",
+      "rate": 175
+    },
+    {
+      "text": "伸出手指，跟着光点走。",
+      "startMs": 7000,
+      "endMs": 10000,
+      "voice": "Tingting",
+      "rate": 175
+    },
+    {
+      "text": "从左边出发。",
+      "startMs": 10000,
+      "endMs": 12900,
+      "voice": "Tingting",
+      "rate": 175
+    },
+    {
+      "text": "往上走，慢慢爬高。",
+      "startMs": 13000,
+      "endMs": 16500,
+      "voice": "Tingting",
+      "rate": 175
+    },
+    {
+      "text": "越过山顶，再往下滑。",
+      "startMs": 16600,
+      "endMs": 20000,
+      "voice": "Tingting",
+      "rate": 175
+    },
+    {
+      "text": "看，彩虹从海里跳出来啦！",
+      "startMs": 20200,
+      "endMs": 24600,
+      "voice": "Tingting",
+      "rate": 175
+    },
+    {
+      "text": "接下来，搭一座小小的桥。",
+      "startMs": 25000,
+      "endMs": 28200,
+      "voice": "Tingting",
+      "rate": 175
+    },
+    {
+      "text": "从左边的小光点开始。",
+      "startMs": 28300,
+      "endMs": 31300,
+      "voice": "Tingting",
+      "rate": 175
+    },
+    {
+      "text": "往上，画个弯。",
+      "startMs": 31400,
+      "endMs": 34800,
+      "voice": "Tingting",
+      "rate": 175
+    },
+    {
+      "text": "再往下，到右边。",
+      "startMs": 35000,
+      "endMs": 38000,
+      "voice": "Tingting",
+      "rate": 175
+    },
+    {
+      "text": "小鲸鱼有小桥啦！",
+      "startMs": 38200,
+      "endMs": 41800,
+      "voice": "Tingting",
+      "rate": 175
+    },
+    {
+      "text": "现在，自己画一座大桥吧。",
+      "startMs": 42000,
+      "endMs": 45600,
+      "voice": "Tingting",
+      "rate": 175
+    },
+    {
+      "text": "好大的彩虹，横跨大海！",
+      "startMs": 53200,
+      "endMs": 56400,
+      "voice": "Tingting",
+      "rate": 175
+    },
+    {
+      "text": "用两只手，搭座弯弯的桥吧。",
+      "startMs": 56500,
+      "endMs": 59950,
+      "voice": "Tingting",
+      "rate": 175
+    }
+  ]
+}

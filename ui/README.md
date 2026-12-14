@@ -12,6 +12,7 @@ Collection of interface modules. Like `native/`, each subdirectory is a module w
 | [base](base/README.md) | Component behavior, excluding appearance: keyboard navigation, initial jump, multi-select, open state | None |
 | [el](el/README.md) | GPUI style: view + chain style element + flexbox | core, theme, locale |
 | [kit](kit/README.md) | Components: buttons, forms, tables, overlays, application shells, charts | base, el, core, theme, locale |
+| [video](video/README.md) | Offline rendering and MP4 export | core, theme |
 | [window](window/README.md) | Window: `Open`, `Main`, shortcut keys, screenshots | core, theme |
 | [markdown](markdown/README.md) | Markdown rendering, optimized for AI streaming output | el, core, theme, locale |
 

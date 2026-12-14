@@ -1,0 +1,121 @@
+{
+  "series": "magic",
+  "number": 1,
+  "art": "flower",
+  "titleLines": [
+    "画个圈，花开啦",
+    "用手指叫醒花园"
+  ],
+  "durationSeconds": 60,
+  "audio": {
+    "musicVolume": 1,
+    "voiceoverVolume": 1
+  },
+  "captions": [
+    {
+      "text": "嘘，花园还在睡觉。",
+      "startMs": 250,
+      "endMs": 3500,
+      "voice": "Tingting",
+      "rate": 175
+    },
+    {
+      "text": "你能用手指叫醒它吗？",
+      "startMs": 3700,
+      "endMs": 7000,
+      "voice": "Tingting",
+      "rate": 175
+    },
+    {
+      "text": "伸出一根手指，在空中画。",
+      "startMs": 7000,
+      "endMs": 10000,
+      "voice": "Tingting",
+      "rate": 175
+    },
+    {
+      "text": "找到上面的小光点。",
+      "startMs": 10000,
+      "endMs": 12900,
+      "voice": "Tingting",
+      "rate": 175
+    },
+    {
+      "text": "跟着它，向右，慢慢绕。",
+      "startMs": 13000,
+      "endMs": 16500,
+      "voice": "Tingting",
+      "rate": 175
+    },
+    {
+      "text": "绕过下面，再回到上面。",
+      "startMs": 16600,
+      "endMs": 20000,
+      "voice": "Tingting",
+      "rate": 175
+    },
+    {
+      "text": "花开啦！你画了一个圆。",
+      "startMs": 20200,
+      "endMs": 24600,
+      "voice": "Tingting",
+      "rate": 175
+    },
+    {
+      "text": "这一次，画个小小的圈。",
+      "startMs": 25000,
+      "endMs": 28200,
+      "voice": "Tingting",
+      "rate": 175
+    },
+    {
+      "text": "手指准备好了吗？",
+      "startMs": 28300,
+      "endMs": 31300,
+      "voice": "Tingting",
+      "rate": 175
+    },
+    {
+      "text": "轻轻地，绕一圈。",
+      "startMs": 31400,
+      "endMs": 34800,
+      "voice": "Tingting",
+      "rate": 175
+    },
+    {
+      "text": "回到出发的地方。",
+      "startMs": 35000,
+      "endMs": 38000,
+      "voice": "Tingting",
+      "rate": 175
+    },
+    {
+      "text": "小小的花也醒啦！",
+      "startMs": 38200,
+      "endMs": 41800,
+      "voice": "Tingting",
+      "rate": 175
+    },
+    {
+      "text": "轮到你啦。自己画个大圈吧。",
+      "startMs": 42000,
+      "endMs": 45600,
+      "voice": "Tingting",
+      "rate": 175
+    },
+    {
+      "text": "哇，整个花园都醒了！",
+      "startMs": 53200,
+      "endMs": 56400,
+      "voice": "Tingting",
+      "rate": 175
+    },
+    {
+      "text": "你的花，是什么颜色的？",
+      "startMs": 56500,
+      "endMs": 59950,
+      "voice": "Tingting",
+      "rate": 175
+    }
+  ]
+}

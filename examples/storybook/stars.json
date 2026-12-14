@@ -1,0 +1,106 @@
+{
+  "label": "看图说一说·第75集",
+  "titleLines": [
+    "小兔点亮星星",
+    "从一颗到满天"
+  ],
+  "durationSeconds": 60,
+  "audio": {
+    "voiceover": "",
+    "music": "",
+    "musicVolume": 0.035,
+    "voiceoverVolume": 1
+  },
+  "captions": [
+    {
+      "text": "小兔点亮星星。",
+      "startMs": 300,
+      "endMs": 3400,
+      "voice": "Tingting",
+      "rate": 170
+    },
+    {
+      "text": "屋里也能看星星吗？",
+      "startMs": 3600,
+      "endMs": 5900,
+      "voice": "Tingting",
+      "rate": 170
+    },
+    {
+      "text": "桌上有一盏小夜灯。",
+      "startMs": 6300,
+      "endMs": 10800,
+      "voice": "Tingting",
+      "rate": 170
+    },
+    {
+      "text": "你找到星星形的小孔了吗？",
+      "startMs": 11000,
+      "endMs": 14500,
+      "voice": "Tingting",
+      "rate": 170
+    },
+    {
+      "text": "小兔伸出手，按了一下。",
+      "startMs": 18300,
+      "endMs": 22800,
+      "voice": "Tingting",
+      "rate": 170
+    },
+    {
+      "text": "猜一猜，墙上会出现什么？",
+      "startMs": 23000,
+      "endMs": 27000,
+      "voice": "Tingting",
+      "rate": 170
+    },
+    {
+      "text": "哇，满墙都是小星星！",
+      "startMs": 32300,
+      "endMs": 36600,
+      "voice": "Tingting",
+      "rate": 170
+    },
+    {
+      "text": "灯光从星星形的小孔里照出来了。",
+      "startMs": 37000,
+      "endMs": 41500,
+      "voice": "Tingting",
+      "rate": 170
+    },
+    {
+      "text": "把三幅图连起来，讲一讲。",
+      "startMs": 44300,
+      "endMs": 48300,
+      "voice": "Tingting",
+      "rate": 170
+    },
+    {
+      "text": "小兔按下开关，墙上就亮起了小星星。",
+      "startMs": 49000,
+      "endMs": 54500,
+      "voice": "Tingting",
+      "rate": 170
+    },
+    {
+      "text": "要是小孔是圆的，你猜会怎样？",
+      "startMs": 55400,
+      "endMs": 59800,
+      "voice": "Tingting",
+      "rate": 170
+    }
+  ],
+  "number": 75,
+  "art": "stars",
+  "hook": "屋里怎么会有星星？",
+  "panels": [
+    "灯罩上有星星孔",
+    "小兔按下小开关",
+    "星星爬上了墙"
+  ],
+  "prompts": [
+    "找一找，灯罩上有什么形状？",
+    "猜一猜，开灯后会看到什么？",
+    "指一指，最大的星星在哪里？"
+  ]
+}
