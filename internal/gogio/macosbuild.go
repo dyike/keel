@@ -216,7 +216,6 @@ func (b *macBuilder) buildProgram(buildInfo *buildInfo, binDest string, name str
 		environ(),
 		"GOOS=darwin",
 		"GOARCH="+arch,
-		"CGO_ENABLED=1", // Required to cross-compile between AMD/ARM
 	)
 	_, err := runCmd(cmd)
 	return err
