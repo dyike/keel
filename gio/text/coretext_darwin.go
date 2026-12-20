@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // License terms are included in coretext_bind_darwin.go.
 
-//go:build darwin && !ios
+//go:build darwin
 
 package text
 
@@ -373,10 +373,14 @@ func absInt(i int) int {
 	return i
 }
 
-// NSFont selects system variable-font weight and italic coordinates; a
-// family-name lookup cannot reproduce those exact native instances.
+// UIFont and NSFont select the exact weight and italic coordinates for
+// the system font. A family-name lookup cannot reproduce those instances.
 func (e *ctShaper) systemFont(size fixed.Int26_6, mono bool) uintptr {
-	cls := objc.ID(objc.GetClass("NSFont"))
+	class := "NSFont"
+	if runtime.GOOS == "ios" {
+		class = "UIFont"
+	}
+	cls := objc.ID(objc.GetClass(class))
 	var native uintptr
 	if cls != 0 {
 		sel := "systemFontOfSize:weight:"

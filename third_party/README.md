@@ -938,3 +938,10 @@ The purego Android surface binding now uses `uint32` for `sType`, matching the s
 
 Keep Linux DMA-BUF pipeline setup in the Linux Vulkan backend. The shared pipeline constructor previously accessed Linux-only fields and broke Android builds. Android and FreeBSD keep their ordinary textured pipeline. The regression test is `TestTexturedPipelineWithoutDMABuf`.
 Android also waits for pending presents before destroying its swapchain during a native surface refresh.
+
+### CoreText system fonts on iOS
+
+When a shaper requests platform fonts, Gio uses CoreText on iOS and iPadOS
+with UIFont for system weights and fallback. CoreText supplies outlines for
+system CJK fonts whose glyphs the Go outline reader cannot draw. The native
+path shares the macOS caches and keeps the Go path for opaque custom faces.

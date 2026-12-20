@@ -1,4 +1,4 @@
-//go:build darwin && !ios
+//go:build darwin
 
 /*
 MIT License
@@ -28,6 +28,7 @@ package text
 
 import (
 	"fmt"
+	"runtime"
 	"strings"
 	"unsafe"
 
@@ -174,7 +175,11 @@ func loadCoreText() error {
 	text := lib("/System/Library/Frameworks/CoreText.framework/CoreText")
 	cg := lib("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
 	objcLib := lib("/usr/lib/libobjc.A.dylib")
-	lib("/System/Library/Frameworks/AppKit.framework/AppKit")
+	if runtime.GOOS == "ios" {
+		lib("/System/Library/Frameworks/UIKit.framework/UIKit")
+	} else {
+		lib("/System/Library/Frameworks/AppKit.framework/AppKit")
+	}
 	if len(missing) > 0 {
 		return fmt.Errorf("cannot load %s", strings.Join(missing, ", "))
 	}

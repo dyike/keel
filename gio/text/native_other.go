@@ -1,4 +1,4 @@
-//go:build !darwin || ios
+//go:build !darwin
 
 // SPDX-License-Identifier: Unlicense OR MIT
 package text

@@ -300,11 +300,17 @@ func paintContentTracks(ops *op.Ops, tracks []contentTrack, p float32, now time.
 			dx := g.position.X - run.position.X
 			scale := g.scale * (1 + g.stretch.X)
 			advance := dx / scale * 64
+			// Shared handoffs scale positions by a possibly fractional ratio.
+			// Recover the exact 26.6 distance from the original raster positions
+			// so rounding cannot split a single line into different draw calls.
+			if g.rasterSet && run.rasterSet {
+				advance = (g.raster.X - run.raster.X) * 64
+			}
 			compatible := scale > 0 && advance == float32(math.Round(float64(advance))) &&
 				g.alpha == 1 && run.alpha == 1 && g.shaper == run.shaper && g.color == run.color &&
 				g.viewport == run.viewport && g.scale == run.scale && g.stretch == run.stretch &&
 				g.position.Y == run.position.Y && g.rasterSet == run.rasterSet &&
-				(!g.rasterSet || g.raster.Y == run.raster.Y && g.raster.X-run.raster.X == dx/scale) &&
+				(!g.rasterSet || g.raster.Y == run.raster.Y && math.Abs(float64((g.raster.X-run.raster.X)*scale-dx)) < 1.0/1024) &&
 				len(run.glyphs)+len(g.glyphs) <= cap(glyphs)
 			if compatible {
 				shift := run.glyphs[0].X + fixed.Int26_6(advance) - g.glyphs[0].X

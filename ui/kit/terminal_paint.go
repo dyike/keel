@@ -143,7 +143,7 @@ func (v *TerminalView) layout(gtx core.C) core.D {
 			if cell.text == "" {
 				continue
 			}
-			face := font.Font{Typeface: theme.MonoFace}
+			face := font.Font{Typeface: theme.SystemMonoFace()}
 			if cell.style.flags&terminalBold != 0 {
 				face.Weight = font.Bold
 			}

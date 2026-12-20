@@ -457,3 +457,9 @@ iOS 上的 `gio/app` 现在共用 purego Objective-C 运行时（`os_darwin_pure
 
 Linux Vulkan 后端负责创建 DMA-BUF 纹理管线。原先共享构造函数读取 Linux 专有字段，导致 Android 构建失败。Android 和 FreeBSD 继续使用普通纹理管线，回归测试见 `TestTexturedPipelineWithoutDMABuf`。
 Android 在刷新原生窗口表面时，先等待已提交的帧完成，再销毁旧交换链。
+
+### iOS 系统字体与 CoreText
+
+在 iOS 和 iPadOS 上启用平台字体后，Gio 通过 UIFont 选择系统字重，并使用
+CoreText 排版和绘制回退字形。这样可以显示 Go 字形解析器无法读取的系统中文
+字体。该实现复用 macOS 的缓存逻辑，无法获取原始数据的自定义字体仍走 Go 路径。

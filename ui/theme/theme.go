@@ -68,6 +68,11 @@ const MonoFace font.Typeface = "SF Mono, Menlo, Cascadia Mono, Consolas, DejaVu 
 // Actual color rendering depends on the font format supported by Gio.
 const EmojiFace font.Typeface = "Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, Noto Emoji"
 
+var systemFace, systemMono = platformTypefaces()
+
+// SystemMonoFace returns the desktop monospace family and its fallbacks.
+func SystemMonoFace() font.Typeface { return systemMono }
+
 // Material is the underlying Gio theme: text shaper and icons.
 var Material = newMaterial()
 
@@ -88,7 +93,7 @@ func newMaterial() *material.Theme {
 	th := material.NewTheme()
 	th.Shaper = lazyShaper(fallbackFaces())
 	th.Palette = material.Palette{Fg: Text, Bg: Surface, ContrastBg: Primary, ContrastFg: OnColor}
-	th.Face = Face
+	th.Face = systemFace
 	th.TextSize = BodySize
 	return th
 }

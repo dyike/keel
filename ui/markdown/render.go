@@ -31,7 +31,7 @@ var (
 	InlineCode   color.NRGBA
 	InlineCodeBg color.NRGBA
 	CodeStyle    = "" // a chroma style name
-	MonoFace     = theme.MonoFace
+	MonoFace     = theme.SystemMonoFace()
 	caret        = "▍"
 )
 

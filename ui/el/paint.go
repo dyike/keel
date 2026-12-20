@@ -56,7 +56,7 @@ func (e *engine) label(n *Node, value string) material.LabelStyle {
 func textFont(ts textStyle) font.Font {
 	f := font.Font{Typeface: theme.Material.Face}
 	if ts.mono.set && ts.mono.value {
-		f.Typeface = theme.MonoFace
+		f.Typeface = theme.SystemMonoFace()
 	}
 	if ts.weightSet {
 		f.Weight = font.Weight(ts.weight)
@@ -134,6 +134,10 @@ func (e *engine) measureInput(n *Node, maxW int) image.Point {
 			one := e.measureLabel(e.measureGtx(layout.Constraints{Max: image.Pt(inf, inf)}), e.label(n, "M")).Size.Y
 			two := e.measureLabel(e.measureGtx(layout.Constraints{Max: image.Pt(inf, inf)}), e.label(n, "M\nM")).Size.Y
 			advance := max(two-one, 1)
+			// Inline objects can exceed the Latin line box with mixed fonts.
+			if objectState != nil && objectState.inputObjects.shaper != nil {
+				one = max(one, line)
+			}
 			rowHeight := func(rows int) int { return one + min(rows-1, (inf-one)/advance)*advance }
 			minH, maxH := rowHeight(spec.minRows), rowHeight(spec.maxRows)
 			h = min(max(measured, minH), maxH)

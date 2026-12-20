@@ -44,7 +44,7 @@ type codeMetrics struct {
 
 const codeHighlightDelay = 150 * time.Millisecond
 
-func (v *CodeEditorView) face() font.Font { return font.Font{Typeface: theme.MonoFace} }
+func (v *CodeEditorView) face() font.Font { return font.Font{Typeface: theme.SystemMonoFace()} }
 
 // shape lays out one line of text without wrapping. The result is borrowed
 // until the next shape call; measurement and painting consume it synchronously.

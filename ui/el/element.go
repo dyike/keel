@@ -818,7 +818,7 @@ func (s *Styled[T]) Weight(w font.Weight) *T {
 // Descendants inherit it; fonts without italics are slanted by the shaper.
 func (s *Styled[T]) Italic() *T { s.node().style.text.italic = some(true); return s.self }
 
-// Mono sets theme.MonoFace: code and numbers that must line up.
+// Mono sets theme.SystemMonoFace(): code and numbers that must line up.
 func (s *Styled[T]) Mono() *T { s.node().style.text.mono = some(true); return s.self }
 
 // LineHeight sets the distance between lines as a multiple of the text
