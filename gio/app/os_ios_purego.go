@@ -32,10 +32,11 @@ type iosDrawParams struct {
 }
 
 var (
-	msgF64F64        func(id, sel uintptr, v float64) float64
-	msgPointID       func(id, sel, view uintptr) nsPoint
-	msgEdgeInsets    func(id, sel uintptr) uiEdgeInsets
-	msgSetEdgeInsets func(id, sel uintptr, insets uiEdgeInsets)
+	msgF64F64              func(id, sel uintptr, v float64) float64
+	msgPointID             func(id, sel, view uintptr) nsPoint
+	msgEdgeInsets          func(id, sel uintptr) uiEdgeInsets
+	msgSetEdgeInsets       func(id, sel uintptr, insets uiEdgeInsets)
+	msgConvertRectFromView func(id, sel uintptr, r nsRect, view uintptr) nsRect
 )
 
 var iosRT struct {
@@ -55,6 +56,8 @@ var (
 	selSetNeedsLayout                  = sel("setNeedsLayout")
 	selUserInfo                        = sel("userInfo")
 	selCGRectValue                     = sel("CGRectValue")
+	selConvertRectFromView             = sel("convertRect:fromView:")
+	selConvertRectFromWindow           = sel("convertRect:fromWindow:")
 	selContentScaleFactor              = sel("contentScaleFactor")
 	selSetContentScaleFactor           = sel("setContentScaleFactor:")
 	selNativeScale                     = sel("nativeScale")
@@ -117,7 +120,9 @@ var (
 
 	// UIKit notification and key constants.
 	uiKeyboardWillShowNotification        uintptr
+	uiKeyboardDidShowNotification         uintptr
 	uiKeyboardWillChangeFrameNotification uintptr
+	uiKeyboardDidChangeFrameNotification  uintptr
 	uiKeyboardWillHideNotification        uintptr
 	uiKeyboardFrameEndUserInfoKey         uintptr
 	uiAppDidEnterBackgroundNotification   uintptr
@@ -246,6 +251,7 @@ func loadPlatformRuntime() error {
 	purego.RegisterFunc(&msgPointID, rt.msg)
 	purego.RegisterFunc(&msgSetEdgeInsets, rt.msg)
 	purego.RegisterFunc(&msgEdgeInsets, rt.msgStret)
+	purego.RegisterFunc(&msgConvertRectFromView, rt.msgStret)
 
 	for _, c := range []struct {
 		addr *uintptr
@@ -268,7 +274,9 @@ func loadPlatformRuntime() error {
 		name string
 	}{
 		{&uiKeyboardWillShowNotification, "UIKeyboardWillShowNotification"},
+		{&uiKeyboardDidShowNotification, "UIKeyboardDidShowNotification"},
 		{&uiKeyboardWillChangeFrameNotification, "UIKeyboardWillChangeFrameNotification"},
+		{&uiKeyboardDidChangeFrameNotification, "UIKeyboardDidChangeFrameNotification"},
 		{&uiKeyboardWillHideNotification, "UIKeyboardWillHideNotification"},
 		{&uiKeyboardFrameEndUserInfoKey, "UIKeyboardFrameEndUserInfoKey"},
 		{&uiAppDidEnterBackgroundNotification, "UIApplicationDidEnterBackgroundNotification"},
@@ -384,8 +392,14 @@ func iosViewControllerMethods() []objc.MethodDef {
 			if uiKeyboardWillShowNotification != 0 {
 				send(center, selAddObserver, uintptr(self), selKeyboardWillChange, uiKeyboardWillShowNotification, 0)
 			}
+			if uiKeyboardDidShowNotification != 0 {
+				send(center, selAddObserver, uintptr(self), selKeyboardWillChange, uiKeyboardDidShowNotification, 0)
+			}
 			if uiKeyboardWillChangeFrameNotification != 0 {
 				send(center, selAddObserver, uintptr(self), selKeyboardWillChange, uiKeyboardWillChangeFrameNotification, 0)
+			}
+			if uiKeyboardDidChangeFrameNotification != 0 {
+				send(center, selAddObserver, uintptr(self), selKeyboardWillChange, uiKeyboardDidChangeFrameNotification, 0)
 			}
 			if uiKeyboardWillHideNotification != 0 {
 				send(center, selAddObserver, uintptr(self), selKeyboardWillHide, uiKeyboardWillHideNotification, 0)
@@ -421,7 +435,13 @@ func iosViewControllerMethods() []objc.MethodDef {
 			}
 			frame := msgRect(send(uintptr(self), selView), selBounds)
 			// Adjust view bounds to make room for the keyboard.
-			frame.Size.Y -= controllerKeyboardHeight(uintptr(self))
+			kb := controllerKeyboardHeight(uintptr(self))
+			if kb > frame.Size.Y {
+				kb = frame.Size.Y
+			}
+			if kb > 0 {
+				frame.Size.Y -= kb
+			}
 			msgSetRect(view, selSetFrame, frame)
 			if w := windowOf(view); w != nil {
 				w.draw(true)
@@ -441,8 +461,26 @@ func iosViewControllerMethods() []objc.MethodDef {
 				return
 			}
 			f := msgRect(val, selCGRectValue)
-			setControllerKeyboardHeight(uintptr(self), f.Size.Y)
-			send(send(uintptr(self), selView), selSetNeedsLayout)
+			rootView := send(uintptr(self), selView)
+			height := f.Size.Y
+			if rootView != 0 {
+				bounds := msgRect(rootView, selBounds)
+				if bounds.Size.Y > 0 {
+					inWin := f
+					if win := send(rootView, selWindow); win != 0 {
+						inWin = msgConvertRectFromView(win, selConvertRectFromWindow, f, 0)
+					}
+					inView := msgConvertRectFromView(rootView, selConvertRectFromView, inWin, 0)
+					height = iosKeyboardOverlap(
+						bounds.Origin.X, bounds.Origin.Y, bounds.Size.X, bounds.Size.Y,
+						inView.Origin.X, inView.Origin.Y, inView.Size.X, inView.Size.Y,
+					)
+				}
+			}
+			setControllerKeyboardHeight(uintptr(self), height)
+			if rootView != 0 {
+				send(rootView, selSetNeedsLayout)
+			}
 		}},
 		{Cmd: objc.SEL(selKeyboardWillHide), Fn: func(self objc.ID, _ objc.SEL, _ uintptr) {
 			setControllerKeyboardHeight(uintptr(self), 0)

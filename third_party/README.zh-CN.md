@@ -28,6 +28,13 @@ Keel 自带它绘制界面所用的库的副本，这样可以直接修复和优
 
 ## 补丁
 
+- `gio/app`（iOS）：除 will-show/will-change 外同时监听
+  `UIKeyboardDidShowNotification` 与 `UIKeyboardDidChangeFrameNotification`，
+  将键盘结束区域转换到控制器根视图坐标系后按实际底部重叠量裁剪高度
+  （`gio/app/keyboard_ios_overlap.go`），修复键盘收起离屏、台前调度窗口部分遮挡
+  及 iPad 悬浮键盘误扣完整键盘高度的问题。测试见
+  `gio/app/keyboard_ios_overlap_test.go`。
+
 - `gio/gpu`、`gio/app`：在 `darwin`/`ios` 默认 Metal 构建中排除 OpenGL 后端注册
   （`backend_opengl.go` 改为 `!noopengl && ((!darwin && !ios) || nometal)`），并用零依赖的
   纯 Go RFC 3492 Punycode 解码器（`gio/app/punycode.go`）替代 `newURLEvent` 中对

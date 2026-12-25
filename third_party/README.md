@@ -44,6 +44,14 @@ the prefixes above (see [docs/single-module.md](../docs/single-module.md)).
 
 ## Patches
 
+- `gio/app` (iOS): observe `UIKeyboardDidShowNotification` and
+  `UIKeyboardDidChangeFrameNotification` alongside will-show/will-change,
+  convert the keyboard end frame into the controller root view's coordinates,
+  and compute actual bottom overlap (`gio/app/keyboard_ios_overlap.go`) so
+  off-screen hiding frames, Stage Manager partial overlaps, and floating iPad
+  keyboards no longer subtract the full keyboard height. Covered by
+  `gio/app/keyboard_ios_overlap_test.go`.
+
 - `gio/gpu`, `gio/app`: exclude OpenGL backend registration on default `darwin`/`ios`
   Metal builds (`backend_opengl.go` now builds under `!noopengl && ((!darwin && !ios) || nometal)`),
   and replace `golang.org/x/net/idna` in `newURLEvent` with a zero-dependency RFC 3492
