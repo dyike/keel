@@ -7,6 +7,7 @@ Window: open, close, bring to front (including activation token), window shortcu
 | File | Responsibility |
 | --- | --- |
 | `window.go` | `Open`, `Main`, `Options` (including `Overlay`), `Window` (`Raise`, `Activate`, `WaylandDisplay`…) |
+| `file_dialog*.go` | `ChooseFiles`: native file and directory picker (macOS AppKit `NSOpenPanel` via purego, Linux XDG Desktop Portal with `zenity`/`kdialog` fallback, Windows COM `IFileOpenDialog`; zero cgo) |
 | `memory.go` | Opt-in process-wide idle Go heap reclamation |
 | `shortcut.go` | Shortcut key analysis and distribution |
 | `icon*.go` | `SetIcon`: The runtime application icon (macOS Dock, Windows window, X11 `_NET_WM_ICON`), the shape is cut out by `internal/appicon` according to the platform specification |

@@ -7,6 +7,7 @@
 | 文件 | 内容 |
 | --- | --- |
 | `window.go` | `Open`、`Main`、`Options`（含 `Overlay`）、`Window`（`Raise`、`Activate`、`WaylandDisplay` …） |
+| `file_dialog*.go` | `ChooseFiles`：原生文件与目录选择器（macOS 通过 purego 调 AppKit `NSOpenPanel`，Linux 首选 XDG Desktop Portal 并回退 `zenity`/`kdialog`，Windows 调 COM `IFileOpenDialog`，全平台零 cgo） |
 | `memory.go` | 按需启用的进程级空闲 Go 堆回收 |
 | `shortcut.go` | 快捷键解析与分发 |
 | `icon*.go` | `SetIcon`：运行时的应用图标（macOS 程序坞、Windows 窗口、X11 `_NET_WM_ICON`），形状由 `internal/appicon` 按平台规范裁出 |
