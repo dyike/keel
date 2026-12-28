@@ -6,7 +6,7 @@ English | [简体中文](group_box.zh-CN.md)
 
 The constructor only accepts a title. Child accepts el.View and appends it to the content area, and SetChildren replaces the content in batches. Call the subview's Render every frame, preserving subview interaction. SetTitle modifies the title. Agent role group, titled as name, description and content listed separately. The component itself has no keyboard operation.
 
-`Variant` accepts GroupBoxSurface (default, Surface background with an optional theme outline), GroupBoxNormal (no background/borders), GroupBoxFill (Subtle background), and GroupBoxOutline (transparent background and borders). Each appearance preserves content padding.
+`Variant` accepts `GroupBoxSurface` (default, Surface background with an optional theme outline), `GroupBoxNormal` (no background/borders), `GroupBoxFill` (Subtle background), `GroupBoxOutline` (transparent background and borders), and `GroupBoxRecessed` (borderless recessed surface with 1px inner dividers between children). Each appearance preserves content padding.
 
 `Footer(el.View)` adds bottom description or operation outside the content box, aligns with the left side of the title, and has a spacing of 8dp; it inherits the small Muted text by default, and passes nil to remove it. Title, description, and footer are not affected by body styles.
 

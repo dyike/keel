@@ -16,6 +16,8 @@ body.Child(section.Content().Render(cx))
 
 `Heading(view)` Customize the display content of the title. The label during construction is still used as the accessibility name. Place text, icons and other display content inside the title to avoid nesting another interactive control.
 
+`kit.InlineDisclosure(label, body)` (or `Inline(true)`) creates a borderless inline disclosure suited for AI thinking traces, tool calls, or secondary details. Only the header row responds to clicks to toggle; expanded body text remains freely selectable.
+
 The trigger supports Tab, Enter / Space, the role is disclosure, and the value is expanded / collapsed. When the content being edited is closed, the focus returns to the trigger and the input state is retained. The content being folded cannot be operated.
 
 Expand and collapse use 180ms height animation; repeated switching reverses from the current height, and the text maintains a natural layout without squeezing the text. Switch immediately when reduced motion, and the initial expanded state is also displayed directly.

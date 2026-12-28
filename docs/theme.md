@@ -138,17 +138,21 @@ When writing your own Gio drawing code, you can use `theme.Scope(p)` to temporar
 
 ## Fonts
 
-`theme.Face` specifies the font priority of the main text, with glyph fallback; `theme.MonoFace` specifies the same-width font priority. The desktop version gives priority to using system fonts, and fonts are only used when the system does not have corresponding fonts.
+`theme.Face` specifies the font priority of the main text, with glyph fallback; `theme.MonoFace` specifies the same-width font priority. Desktop and iOS builds give priority to system fonts, and bundled fallback fonts are only used when the system does not provide a glyph.
+
+On Linux desktop, Keel queries the user's desktop font preferences once at startup (`gsettings` `org.gnome.desktop.interface` `font-name` / `monospace-font-name` and `fc-match`, including CJK fallback) and prepends them before `Face` and `MonoFace`. On macOS and Windows desktop builds, only Go Regular is embedded as the bundled fallback font (saving ~646 KB) unless built with `-tags embedgofonts`.
 
 `MonoFace` tries monospaced families first, then reuses the full `Face` fallback list for CJK and other missing glyphs, so terminal text uses the same Chinese face as body text instead of an arbitrary Han fallback such as Arial Unicode MS. Latin text retains its monospaced font. On macOS, Keel's go-text copy also indexes the system font assets (`/System/Library/AssetsV2`), where PingFang lives; with upstream go-text, Chinese falls back to Hiragino Sans GB.
 
 `theme.LoadFonts(data...)` receives the byte content of TTF, OTF, and TTC files, and redraws all windows after loading. The browser downloads and loads through `theme.FetchFonts("font.ttf")`; for Chinese font preparation, see [Run](web.md#build) in the browser.
 
+For custom editors or code views that shape raw horizontal tabs (`'\t'`), `theme.TabAwareFaces(faces)` and `theme.NewTabAwareShaper(faces, options...)` map `'\t'` to a blank advance width in the same face without mutating shared font tables, preventing missing-glyph tofu boxes while preserving single-rune caret and selection offsets.
+
 `BodySize` / `SmallSize` / `HeadingSize` are 15 / 13 / 22sp respectively, and the standard single-line field height is `ControlHeight` (36dp). `theme.Material`'s glyph formatter can be reused when drawing directly with Gio.
 
 ### Platform text (macOS)
 
-With Keel's Gio and go-text copies (see `third_party/README.md`), macOS draws solid-color text with CoreText, as native and WebKit apps do: the same antialiasing, stem darkening and gamma, where Gio's vector outlines blended in linear light looked thin and grey. Shaping, layout and metrics stay Gio's; only glyph pixels change. Labels, inputs, rich ranges, markdown, the code editor, shimmer and `GlyphRenderer` use it. Text CoreText cannot draw — fonts built in memory, color emoji, sizes over 160 px — keeps vector outlines. Masks are cached in up to 128 256×256 pages (32 MiB). Smaller pages limit each fallback color copy to 256 KiB when path clipping or opacity requires a tinted texture.
+With Keel's Gio and go-text copies (see `third_party/README.md`), macOS draws solid-color text with CoreText through purego (zero cgo), as native and WebKit apps do: the same antialiasing, stem darkening and gamma, where Gio's vector outlines blended in linear light looked thin and grey. iOS shares the same native CoreText system font lookup and shaping path. Shaping, layout and metrics stay Gio's; only glyph pixels change. Labels, inputs, rich ranges, markdown, the code editor, shimmer and `GlyphRenderer` use it. Text CoreText cannot draw — fonts built in memory, color emoji, sizes over 160 px — keeps vector outlines. Masks are cached in up to 128 256×256 pages (32 MiB). Smaller pages limit each fallback color copy to 256 KiB when path clipping or opacity requires a tinted texture.
 
 `theme.PaintGlyphs(ops, shaper, glyphs, color, origin)` draws one shaped line the same way from custom code; `theme.PlatformText(shaper)` reports whether a shaper uses it. `theme.UsePlatformText(false)`, or `KEEL_TEXT=vector` in the environment, keeps vector outlines for comparison. With upstream Gio the hooks are absent and text keeps vector outlines.
 

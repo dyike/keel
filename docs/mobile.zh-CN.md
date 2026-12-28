@@ -13,8 +13,8 @@
 
 ## 界面和系统能力
 
-用实际屏幕宽度安排布局；桌面的 `Width`、`Height`、窗口装饰、多窗口和全局快捷键不能作为移动端行为保证。触摸操作不要只依赖悬停提示或右键菜单，表单应检查软键盘弹出后的可见区域。
+用实际屏幕宽度安排布局；桌面的 `Width`、`Height`、窗口装饰、多窗口和全局快捷键不能作为移动端行为保证。触摸操作不要只依赖悬停提示或右键菜单，表单应检查软键盘弹出后的可见区域。需要让界面延伸到状态栏和底部指示条后方时，可设置 `window.Options{EdgeToEdge: true}` 并通过 `Window.SafeInsets()` 为交互内容留出安全区边距；软键盘遮挡高度仍会自动从可用高度中扣除。
 
-`native/*` 的移动端后端尚未实现。权限、屏幕捕获、合成输入、全局快捷键、系统通知和富剪贴板在 iOS、Android 返回 `native.ErrUnsupported`。Gio 输入框内的文本编辑与 `native/clipboard` 是不同路径。
+iOS 已支持 `window.SystemAppearance()`、`window.SetNativeAppearance()`（含状态栏样式）、`window.TriggerHaptic()`、`Options.Glass`（`UIGlassEffect` / `UIVisualEffectView`）以及原生 CoreText 系统字体。`native/*` 的移动端后端尚未实现。权限、屏幕捕获、合成输入、全局快捷键、系统通知和富剪贴板在 iOS、Android 返回 `native.ErrUnsupported`。Gio 输入框内的文本编辑与 `native/clipboard` 是不同路径。
 
 iOS 已验证 Apple Silicon 上的 iOS 27 模拟器构建、安装启动和 Metal 首帧。Android 的构建、运行命令和验证范围见 [Android](android.zh-CN.md)。发布前仍需在目标设备验收软键盘、拼音输入、窄屏滚动、系统返回和前后台恢复。移动端支持不代表每个桌面示例都已经完成窄屏布局。

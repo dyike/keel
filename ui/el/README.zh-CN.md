@@ -9,7 +9,8 @@ GPUI 风格的元素与视图：视图是普通 struct，每帧 `Render` 返回�
 
 | 文件 | 内容 |
 | --- | --- |
-| `element.go` | `Element`、`Node`、`Styled[T]` 的全部链式方法，`Div`、`Text`、`Widget`、`Map`；`Decorate` 包裹绘制，`VisitWidgets` 读取布局后的部件坐标 |
+| `element.go` | `Element`、`Node`、`Styled[T]` 的全部链式方法，`Div`、`Text`（含 `.Selectable()`）、`Widget`、`Map`；`Decorate` 包裹绘制，`VisitWidgets` 读取布局后的部件坐标 |
+| `glass.go` | 控件级 Liquid Glass 表面（`Glass`、`GlassTint`、`GlassSpecular`、`GlassClarity`）、GPU `BackdropBlur` / `BackdropBlurMask` 与 `ScrollEdge` |
 | `arena.go` | 每个 root 的节点块、可复用节点缓冲、独立指针句柄和构建代号校验；Cache 和独立元素使用持久存储 |
 | `reload.go` | `core.ReloadState`：在 `keel run` 重载间保留滚动位置和输入框文字，按树中位置、角色和名称匹配；从不保存密码 |
 | `time.go` | 帧时间、声明式定时器、显式 key 与减少动画 |

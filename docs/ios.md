@@ -69,6 +69,12 @@ The pinned Gio packager treats arm64 as a device architecture, so this target in
 
 `ui/window/scene_ios.*` adapts Gio to a single UIScene for newer SDKs and iOS 27. The CLI configures `KeelSceneDelegate` in `Info.plist` and defers Gio window creation until the scene is connected and the main event loop starts. This depends on Gio v0.10's `_gioAppDelegate` and `GioViewController` names; missing classes or methods produce an incompatibility error. Only one scene is supported.
 
+## Platform UI capabilities
+
+- **System fonts**: iOS uses native CoreText font lookup and shaping, so system UI and CJK text render without bundling extra font files.
+- **Safe areas and keyboard**: `Options.EdgeToEdge` renders behind the status bar and home indicator while exposing insets via `Window.SafeInsets()`. Keyboard overlap is computed in the root view's coordinate space (`UIKeyboardDidShowNotification` / `UIKeyboardDidChangeFrameNotification`), handling Stage Manager partial overlaps and floating iPad keyboards.
+- **Appearance, glass and haptics**: `window.SystemAppearance()`, `window.SetNativeAppearance()` (updating `overrideUserInterfaceStyle` and the status bar style), `Options.Glass` (`UIGlassEffect` on iOS 26+, `UIVisualEffectView` system material earlier), and `window.TriggerHaptic()` are implemented through purego.
+
 ## Verification scope
 
 Verified: generated project packaging, icon resources, bundle metadata, ad hoc signature, automatic installation and launch, and the first Metal frame. Run:

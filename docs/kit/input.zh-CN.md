@@ -14,6 +14,7 @@ message := kit.TextArea("消息").AutoGrow(2, 8)
 - `Value()` / `SetValue`；`OnChange` 在每次编辑后调用，`OnSubmit` 在单行框按回车时调用。
 - `Password()` 遮盖内容，`MaxLength(n)` 限制字数，`Filter(chars)` 只接受这些字符（输入和粘贴都过滤）。
 - `Clearable()` 在有内容时显示清空按钮，清空后焦点留在输入框里。
+- `SuffixAlign(el.Align)` 覆盖 `Suffix` 的交叉轴对齐方式（例如用 `el.End` 将发送按钮固定在自动增高的 `TextArea` 右下角）。
 - `SetError(msg)` 在下方显示错误并把边框变红，用户再次编辑时自动清除；`Form` 用它显示校验结果。
 - `SetDisabled`、`SetReadOnly`；只读时可以选择和复制，不能编辑。
 - 文本框会撑满父容器给的宽度。`FocusID()` 返回文本框的元素 ID，可传给 `cx.Focus`。

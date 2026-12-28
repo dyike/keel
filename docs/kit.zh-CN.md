@@ -151,7 +151,9 @@
 
 | 功能 | 引入 | 不引入时 |
 | --- | --- | --- |
-| 代码高亮：CodeEditor、TextView、Markdown 代码块 | `_ "github.com/dyike/keel/ui/highlight"` | 显示纯文本 |
+| 代码高亮（完整语言集）：CodeEditor、TextView、Markdown 代码块 | `_ "github.com/dyike/keel/ui/highlight"` | 显示纯文本 |
+| 代码高亮（16 种常用语言，比完整版小约 3–4 MB） | `_ "github.com/dyike/keel/ui/highlight/common"` | 未收录语言显示纯文本 |
+| 代码高亮（仅 Go、模板与纯文本） | `_ "github.com/dyike/keel/ui/highlight/golang"` | 非 Go 语言显示纯文本 |
 | 网络图片：Image、Avatar、Attachment、Markdown 的 http(s) 地址 | `_ "github.com/dyike/keel/ui/netimage"` | 本地文件和 data URL 照常，网络地址返回 `core.ErrNoImageFetcher` |
 
-两项各增加约 4 MB。`keel build` 默认去掉调试信息，只使用 kit 的应用约 10 MB。
+完整版 `ui/highlight` 和 `ui/netimage` 各增加约 4 MB，只需常见语言时可选用 `ui/highlight/common` 或 `ui/highlight/golang`。发布模式 `keel build` 默认剥离调试信息并启用 `-tags noautomation`（减少约 600 KB），且桌面端（macOS/Windows）默认仅内嵌 Go Regular 兜底字体（传入 `-tags embedgofonts` 可恢复完整集合）。

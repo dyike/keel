@@ -127,7 +127,7 @@ Preparation retains at most 2048 labels and 32768 glyphs for one frame; addition
 | Construction | Description |
 | --- | --- |
 | `el.Div()` | Box, the only element that can have child elements. Default child elements are arranged from top to bottom |
-| `el.Text(s)` | Text, wrap to available width |
+| `el.Text(s)` | Text, wrap to available width. Add `.Selectable()` for drag-select, Cmd/Ctrl+A select-all and Cmd/Ctrl+C copy |
 | `el.Input()` / `el.TextArea()` | Input box, with default border style, the border turns blue when it gets focus. The default height of the single-line box is `theme.ControlHeight`, and the text is vertically centered, consistent with the field of kit; the point padding will also be focused |
 | `el.Widget(w)` | Embed any `core.Widget`, such as a Gio layout wrapped with `core.Func` |
 
@@ -540,7 +540,7 @@ A window-owned root can repaint the retained tree and layout while the pose move
 
 `AnimatePose` composes with `Translate`, `Opacity` and `Decorate` without replacing the decoration. Custom transforms applied inside `Decorate` still have their existing geometry limitations. Pose text uses the vector/native path instead of the optional numeric image atlas, preserving scaled and rotated glyph rendering.
 
-Run `go run ./examples/components -section motion_pose` for an interactive card and an anchored overlay. This section describes the current development branch, not v0.4.2. Presence, layout transitions and draggable elements are described below.
+Run `go run ./examples/components -section motion_pose` for an interactive card and an anchored overlay. Presence, layout transitions and draggable elements are described below.
 
 
 ### Layout transitions
@@ -557,8 +557,7 @@ Positions are relative to the same parent, so scrolling does not trigger a
 layout transition. Reparenting starts a new identity. The initial frame,
 pixel-density changes and zero-size axes snap. State is discarded when the
 declaration or element disappears. As with poses, retained frames are possible
-only when the rest of the view allows them. This is working-branch code, not
-part of v0.4.2.
+only when the rest of the view allows them.
 
 
 ### Shared elements across parents
@@ -691,7 +690,6 @@ callbacks. Neither API snapshots or retains element trees.
 
 Presence samples in Render while moving. It requests no further frames after
 settling and allows unrelated paint-only animations to retain settled content.
-These APIs are in the working branch, not v0.4.2.
 
 
 ### Dragging and release motion
@@ -734,7 +732,7 @@ making the subtree inert stops a gesture without invoking callbacks. Reduced
 motion preserves direct manipulation but settles immediately. Eligible settling
 frames repaint retained content; a frame immediately after input still rebuilds
 the view. Once settled, the drag requests no frames. Try the Motion page in
-Components. This API is in the working branch, not v0.4.2.
+Components.
 
 
 Spring settling stops outward velocity at the elastic limit, at most `100*Elastic` dp beyond the bounds. This also keeps a very fast release inside the allowed overshoot region.
@@ -763,8 +761,9 @@ premultiplied alpha. `Shimmer` takes precedence over content transitions.
 The first declaration is immediate. Later changes start from the currently
 painted glyph positions, colors, opacity and clipping, including during an
 unfinished transition. Old drawing has no input or accessibility nodes; layout
-and semantics use the current string. Plain `Text` remains nonselectable;
-editable and selectable text widgets retain their existing behavior.
+and semantics use the current string. Plain `Text` is nonselectable by default
+(add `.Selectable()` for drag-select and copy); editable and selectable text
+widgets retain their existing behavior.
 
 Animations can repaint the retained tree. At rest, state retains only the current
 text declaration, not old glyphs or paths. Finished, omitted and offscreen
@@ -772,8 +771,7 @@ transitions release their glyph data; an offscreen return starts immediately.
 Repeated retargeting preserves each old cluster's original opacity clock; it
 does not restart its exit or impose a separate time limit on a slow spring. Reduced motion and pixel-density
 changes snap. Width or typography changes alone follow layout immediately.
-These APIs are in the working branch, not v0.4.2. Components' Motion page has
-interactive counter and text-reordering examples.
+Components' Motion page has interactive counter and text-reordering examples.
 
 `cx.MeasureText(value, size, weight)` measures a single unconstrained line in dp using the current theme and frame metrics. It shares the layout measurement cache; use it for plain text overflow decisions (custom fonts and inherited styles require their own measurement).
 
@@ -782,3 +780,22 @@ interactive counter and text-reordering examples.
 `OnPointerMove(func(x, y float32))` observes pointer entry and movement in local dp coordinates, including element transforms. It passes input through to clickable children. Disabled elements and elements behind modal overlays do not receive callbacks. Use it for proximity effects; it does not poll or report movement outside the element.
 
 `AnimatedFloat` retains a numeric animation for layout-driven effects. Initialize with `Set`, then use `Sample(cx, target, transition)` during Render. It uses the frame clock, preserves spring velocity when retargeted, honors reduced motion and stops requesting frames when settled. Prefer `AnimatePose` for paint-only transforms.
+
+## Liquid Glass and backdrop blur
+
+Elements can declare control-level Liquid Glass surfaces and GPU backdrop blur over underlying UI content:
+
+```go
+el.Div().Rounded(20).P(16).
+    Glass().GlassTint(theme.Primary).GlassClarity(0.5).
+    Hover(func(s *el.Style) { s.GlassBoost(0.45) }).
+    Child(el.Text("Floating toolbar"))
+```
+
+- `Glass()` enables `GlassRegular`; `GlassStyle(style)` chooses `GlassRegular`, `GlassClear`, `GlassProminent`, or `GlassNone`.
+- `GlassTint(c)` tints the surface; `GlassSpecular(x, y)` aims the specular rim highlight at normalized `(0..1)` coordinates (for example from `OnPointerMove`); `GlassMerge(spacing)` configures native `NSGlassEffectContainerView` merge proximity in dp; `GlassClarity(0..1)` increases clarity on large panes (>100dp, full effect at 200dp).
+- Inside `Hover` / `Active` callbacks, `Style.GlassBoost(0..1)`, `Style.GlassTint(c)`, and `Style.GlassClarity(0..1)` adjust the glass surface per state.
+- `BackdropBlur(radiusDp)` applies a standalone GPU backdrop blur without a refractive rim; pair with `BackdropBlurMask(start, end)` (vertical `0..1` smoothstep fade) for progressive blur.
+- `ScrollEdge(hard)` draws a frosted scroll-edge effect (`false` for soft progressive fade, `true` for a crisp edge) over scrolling content beneath a floating bar.
+
+GPU backdrop refraction runs on Metal (macOS/iOS), OpenGL ES and Vulkan; on macOS 26+ glass windows it also bridges to native `NSGlassEffectView`, and unsupported backends keep a painted translucent fallback. Run `go run ./examples/liquid-glass` to preview all six effect pages.

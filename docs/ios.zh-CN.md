@@ -69,6 +69,12 @@ keel build -target ios -device \
 
 `ui/window/scene_ios.*` 提供单场景 UIScene 适配，以支持新 SDK 和 iOS 27。CLI 在 `Info.plist` 中配置 `KeelSceneDelegate`，将 Gio 的窗口创建推迟到场景连接、主事件循环开始之后。适配依赖 Gio v0.10 的 `_gioAppDelegate` 和 `GioViewController` 类名；找不到对应类或方法时直接报告不兼容。目前只支持单场景。
 
+## 平台界面能力
+
+- **系统字体**：iOS 使用原生 CoreText 字体查找与排版，无需额外打包字体即可显示系统 UI 与中文。
+- **安全区与软键盘**：`Options.EdgeToEdge` 允许画面延伸至状态栏与底部指示条后方，并通过 `Window.SafeInsets()` 读取安全区边距；键盘底部重叠在根视图坐标系中计算（同时监听 `UIKeyboardDidShowNotification` 与 `UIKeyboardDidChangeFrameNotification`），适配台前调度局部重叠与 iPad 浮动键盘。
+- **外观、玻璃与触觉反馈**：`window.SystemAppearance()`、`window.SetNativeAppearance()`（同步更新 `overrideUserInterfaceStyle` 与状态栏样式）、`Options.Glass`（iOS 26+ 使用 `UIGlassEffect`，旧版本使用 `UIVisualEffectView` 系统材质）以及 `window.TriggerHaptic()` 均通过 purego 实现。
+
 ## 验证范围
 
 已验证：生成项目实际构建、资源图标、Bundle 元数据、本地签名、自动安装启动和 Metal 首帧。运行以下检查：

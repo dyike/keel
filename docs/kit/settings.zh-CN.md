@@ -26,9 +26,9 @@ s := kit.Settings().GroupVariant(kit.GroupBoxFill).
 
 `Section(title, icon, items...)` 仍适用于只有一组的页面，可与 `Page` 混用。页面标题须唯一；`Value` / `SetValue` 读取和切换页面，首次添加的页面默认打开。`TitleSuffix` 接收页面标题后的视图。
 
-`SettingGroup.Footer` 位于组的表面之外，跟随组一起滚动、过滤；它不是搜索内容，也不成为导航项。`GroupVariant` 设置统一外观，组的 `Variant` 指针可覆盖它，支持 GroupBox 的 Surface、Normal、Fill、Outline。未命中任何行的组不显示。
+`SettingGroup.Footer` 位于组的表面之外，跟随组一起滚动、过滤；它不是搜索内容，也不成为导航项。`GroupVariant` 设置统一外观，组的 `Variant` 指针可覆盖它，支持 GroupBox 的 Surface、Normal、Fill、Outline 和 Recessed（`GroupBoxRecessed`）。未命中任何行的组不显示。
 
-搜索不区分大小写，匹配 `Label`、`Description` 和独立的 `Keywords`。关键词不会显示。当前页面仍有匹配时保持选择，否则切到第一个匹配页；导航只显示匹配页。零结果保留选择但显示空状态，清空搜索保留当前选择。`Query` / `SetQuery` 可从应用操作搜索。
+搜索不区分大小写，匹配 `Label`、`Description` 和独立的 `Keywords`。关键词不会显示。当前页面仍有匹配时保持选择，否则切到第一个匹配页；导航只显示匹配页。零结果保留选择但显示空状态，清空搜索保留当前选择。`Query` / `SetQuery` 可从应用操作搜索。`Searchable(false)` 隐藏搜索框并清空当前查询词（默认开启搜索）。
 
 `DescriptionContent` 可接现有 `markdown.New(...)` 或任意 `el.View`，替代纯文本说明的显示；搜索内容仍由 `Description` 提供。富文本视图应在构建设置项时创建，以保留解析和交互状态。`Content` 替换整个行体，完全自定义的行也可用关键词搜索。`Vertical` 强制上下排列，`Disabled` 禁用整行，包括自定义内容内的交互。标准控件列宽 240dp；行标签会补给没有名称的控件。`RowSpacing` 调整行的上下留白，0 恢复主题默认；控件尺寸由传入的控件配置。
 

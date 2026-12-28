@@ -37,7 +37,9 @@ Keel 的补丁回归。本次说明已对照本机缓存中的基线源码，将
 | 空闲资源 | 没有近期帧请求时，Metal 的临时覆盖纹理可设为可回收。空闲清理释放缓存和临时缓冲；macOS 一秒未绘制后，还把备用 drawable 表面缩为 1×1，下次绘制恢复尺寸。编译好的 pipeline 保留。 | [path.go](../gio/gpu/path.go)、[metal_idle_macos.go](../gio/app/metal_idle_macos.go)、[恢复绘制测试](../gio/gpu/headless/trim_darwin_test.go)、[原生空闲测试](../gio/app/metal_idle_macos_test.go)。 |
 | Pipeline 创建 | 纯色、图片、渐变和 stencil 资源首次使用时才初始化，减少简单场景用不到的 shader 分配。 | [gpu.go](../gio/gpu/gpu.go)、[延迟初始化生命周期测试](../gio/gpu/lazy_pipeline_test.go)。 |
 | 可变图片 | 上游把每个 ImageOp 都视为不可变：像素一变就要新建 ImageOp，渲染器随之新建并整张上传纹理。paint.NewMutableImageOp 让一张图片只对应一张纹理；调用 Invalidate(rect) 后，各渲染器只上传自上次上传以来变化的区域，落后超过 32 次变化时整张上传。paint.FilterLinearNoMipmap 线性采样但不生成 mipmap，适合频繁变化、且不会缩到一半以下的图片。 | [paint.go](../gio/op/paint/paint.go)、[dirty.go](../gio/internal/dirty/dirty.go)、[gpu.go](../gio/gpu/gpu.go)；[局部上传、着色与过滤测试](../gio/gpu/mutable_image_test.go)。 |
-| Surface 图片 | 上游只能绘制自己上传的像素。paint.NewSurfaceOp 显示平台 GPU 表面（Apple 平台上是 IOSurface），由持有者用 Surface.Set 替换，例如硬件视频解码器的输出；渲染器通过 driver.SurfaceTextureDevice 把每个新画面包成纹理，不复制像素。Metal 通过 purego 实现；不支持的设备画一个透明像素。 | [surface.go](../gio/internal/surface/surface.go)、[gpu.go](../gio/gpu/gpu.go)、[surface_darwin.go](../gio/gpu/internal/metal/surface_darwin.go)；[渲染器](../gio/gpu/surface_image_test.go)、[Metal 像素](../gio/gpu/internal/metal/surface_darwin_test.go)与[无头绘制](../gio/gpu/headless/surface_darwin_test.go)测试。 |
+| Surface 图片 | 上游只能绘制自己上传的像素。paint.NewSurfaceOp 显示平台 GPU 表面（Apple 平台上是 IOSurface，Linux Vulkan 上是 DMA-BUF），由持有者用 Surface.Set 替换，例如硬件视频解码器的输出；渲染器通过 driver.SurfaceTextureDevice 把每个新画面包成纹理，不复制像素。Metal 与 Linux Vulkan 均通过 purego 实现；不支持的设备画一个透明像素。 | [surface.go](../gio/internal/surface/surface.go)、[gpu.go](../gio/gpu/gpu.go)、[surface_darwin.go](../gio/gpu/internal/metal/surface_darwin.go)、[surface_linux.go](../gio/gpu/internal/vulkan/surface_linux.go)、[dmabuf_linux.go](../gio/internal/vk/dmabuf_linux.go)；[渲染器](../gio/gpu/surface_image_test.go)、[Metal 像素](../gio/gpu/internal/metal/surface_darwin_test.go)、[Linux Vulkan](../gio/gpu/internal/vulkan/surface_linux_test.go)与[无头绘制](../gio/gpu/headless/surface_darwin_test.go)测试。 |
+| 背景折射 Liquid Glass | `paint.GlassOp` 与 `driver.BackdropGlassDevice` 对控件背后的帧缓冲采样、模糊并折射（含渐进模糊遮罩和滚动边缘）。支持 Metal、OpenGL ES 和 Vulkan，Vulkan 临时纹理与 render pass 输出格式一致。 | [glass.go](../gio/op/paint/glass.go)、[glass_darwin.go](../gio/gpu/internal/metal/glass_darwin.go)、[vulkan.go](../gio/gpu/internal/vulkan/vulkan.go)；`examples/liquid-glass`。 |
+| 共享 GPU 设备与 Wayland Vulkan 优先 | D3D11、Metal、X11 Vulkan 与 Wayland Vulkan 在多窗口间共享引用计数的 GPU 设备。Wayland 优先使用 Vulkan（不可用时回退 EGL），指针首次进入时才延迟加载光标，空闲帧后裁剪超大（> 2 MiB）Vulkan 暂存缓冲。默认 darwin/ios Metal 构建不注册 OpenGL 后端（`-tags nometal` 可重新开启）。 | [wayland_vulkan_test.go](../gio/app/wayland_vulkan_test.go)、[backend_opengl.go](../gio/gpu/backend_opengl.go)、[backend_noopengl_test.go](../gio/gpu/backend_noopengl_test.go)。 |
 | 不透明清屏修复 | 整窗清屏时，把被覆盖的透明度图层与其绘制操作一起丢弃。此前遗留的图层索引可能替换后续前景操作，使浮层中的字形消失。 | [gpu.go](../gio/gpu/gpu.go)、[清屏回归测试](../gio/gpu/opaque_clear_test.go)。 |
 
 这些补丁扩展 Gio 的渲染器和资源策略。Metal 的批绘制、着色、可回收存储不代表
@@ -45,8 +47,9 @@ Keel 的补丁回归。本次说明已对照本机缓存中的基线源码，将
 
 ## Gio：文字、编辑与输入
 
-文字 shaping 和布局仍由 Gio 处理。Keel 增加光栅化挂钩，让 `ui/theme` 在
-macOS 提供 CoreText 字形像素；Gio 基础库不导入 Keel 的 theme 或 native 包。
+文字 shaping 和布局仍由 Gio 处理。Keel 在 macOS 与 iOS 上接入 CoreText 平台
+字体查找/排版，并通过光栅化挂钩让 `ui/theme` 以 purego 提供原生 CoreText 字形
+像素；Gio 基础库不导入 Keel 的 theme 或 native 包。
 
 | 改动 | 原行为与新行为 | 源码与回归测试 |
 | --- | --- | --- |
@@ -57,7 +60,8 @@ macOS 提供 CoreText 字形像素；Gio 基础库不导入 Keel 的 theme 或 n
 | 输入裁剪剪枝 | 输入收集不再累积相邻且仅用于绘制的叶子裁剪；含事件处理器、光标、语义或窗口操作的裁剪仍保留。 | [pointer.go](../gio/io/input/pointer.go)、[随机路由等价测试](../gio/io/input/clip_prune_test.go)。 |
 
 内存字体和设置变体的 face 不提供可用的 GlyphFile 文件身份，所以 CoreText
-适配仍需回退。挂钩没有替换 shaping，也不代表 macOS 文字绑定已经去掉 CGO。
+适配仍需回退。在 macOS 上，CoreText 匹配、排版和光栅化均已改为 purego 实现
+（`ui/theme/coretext_purego_darwin.go`，零 cgo）；iOS 共用同一套 CoreText 字体查找与排版路径。
 
 ## Gio：原生窗口事件
 
@@ -68,7 +72,9 @@ macOS 提供 CoreText 字形像素；Gio 基础库不导入 Keel 的 theme 或 n
 | macOS 缩放 | 绘制时保留三个 CAMetalLayer drawable，因为 Core Animation 在缩放时可能持有两个已提交表面。空闲时仍会缩小备用表面。 | [metal_macos_purego.go](../gio/app/metal_macos_purego.go)、[原生缩放测试](../gio/app/metal_resize_macos_test.go)。 |
 | Wayland 销毁顺序 | 原生销毁前先返回无效 WaylandViewEvent，等待消费者下一次调用 Event 再销毁，使消费者能在连接仍有效时释放 proxy 和私有队列。 | [deferred_teardown.go](../gio/app/deferred_teardown.go)、[os_wayland.go](../gio/app/os_wayland.go)、[销毁回归测试](../gio/app/deferred_teardown_test.go)。 |
 | Wayland Window.Run | 回调排队到原生事件线程执行，不再在后台调用方直接执行。退出时停止唤醒并释放等待者，避免重置 frame ops 与 GPU 读取竞争。 | [event_funcs.go](../gio/app/event_funcs.go)、[队列测试](../gio/app/event_funcs_test.go)、[Wayland 生命周期测试](../gio/app/os_wayland_lifecycle_test.go)。 |
-| 原生 ABI 可行性 | 新增无 CGO 测试，验证 Objective-C 结构体回调、super 调用和复制 block。这些是后续绑定迁移的探针，不是替换后的 AppKit 后端。 | [ABI 探针](../gio/internal/nativeabi/abi_darwin_test.go)。 |
+| 移动端安全区、键盘与触摸滚动 | iOS 在根视图坐标系中计算键盘实际底部重叠（适配台前调度与浮动键盘）；Android 为 `EdgeToEdge` 分离 IME insets 并改用 `DeviceDefault` 主题；触摸滚动与 fling 降低了阻尼并改进高刷屏惯性。 | [keyboard_ios_overlap.go](../gio/app/keyboard_ios_overlap.go)、[keyboard_ios_overlap_test.go](../gio/app/keyboard_ios_overlap_test.go)、[os_android.go](../gio/app/os_android.go)、[fling_test.go](../gio/internal/fling/fling_test.go)。 |
+| 桌面按键与 Punycode | 全桌面后端派发 Insert 键，XKB 派发小键盘 Page Up/Down；`newURLEvent` 用零依赖 RFC 3492 Punycode 解码器替代 `golang.org/x/net/idna`。 | [punycode.go](../gio/app/punycode.go)、[punycode_test.go](../gio/app/punycode_test.go)。 |
+| 原生 ABI 可行性 | 新增无 CGO 测试，验证 purego AppKit/Metal 绑定依赖的 Objective-C 结构体回调、super 调用和复制 block。 | [ABI 探针](../gio/internal/nativeabi/abi_darwin_test.go)。 |
 
 另有 [internal/f32](../gio/internal/f32/f32.go) 和
 [app/internal/ibus](../gio/app/internal/ibus/ibus.go) 的结构体字段键名修复，用于通过 vet。
@@ -99,11 +105,12 @@ Windows 可执行文件资源由 Keel 单独生成。iOS 模拟器 shader 适配
 位于 CLI。[真实模块发布夹具](../scripts/check-module-release.py)验证外部应用、
 自定义组件、按版本安装 CLI、Windows/Web 打包和 macOS 包内 ID/启动参数。
 
-macOS 空闲辅助代码已使用 purego，但 AppKit、Metal/GL/headless、CoreText 仍含 CGO
-绑定。Linux 的 X11/Wayland/EGL/GL/Vulkan 迁移也尚未完成。ABI 探针目前证明
-原生 arm64 上的可行性，原生 amd64 执行与完整 IME 协议等价仍待验证。
-当前支持状态见[验证记录](desktop-cgo-free-validation.zh-CN.md)，不能把补丁清单当作
-Desktop CGO-Free 整体验收。
+macOS、Linux 和 Windows 桌面端绑定现已全部改为 purego（无论是否开启 `CGO_ENABLED`
+均为零 cgo，旧桌面 cgo/ObjC 文件已移除，`internal/gogio` 打包 macOS 时亦遵循
+`CGO_ENABLED`）。iOS 的 Go 侧绑定同样采用 purego（但 Go 移动端构建模式仍设置
+`CGO_ENABLED=1`）；Android 仅 JNI 窗口壳保留 cgo。Intel Mac（`darwin/amd64`）、
+真实中文输入法及移动端真机的运行时验收仍待硬件验证。历史阶段记录与边界见
+[验证记录](desktop-cgo-free-validation.zh-CN.md)。
 
 ## 验证与升级上游
 

@@ -97,7 +97,7 @@ window.Open(window.Options{Content: root, OnClose: atlas.Release})
 | 构造 | 说明 |
 | --- | --- |
 | `el.Div()` | 盒子，唯一能有子元素的元素。默认子元素从上到下排列 |
-| `el.Text(s)` | 文字，按可用宽度自动换行 |
+| `el.Text(s)` | 文字，按可用宽度自动换行；加 `.Selectable()` 支持拖选、Cmd/Ctrl+A 全选与 Cmd/Ctrl+C 复制 |
 | `el.Input()` / `el.TextArea()` | 输入框，带默认边框样式，获得焦点时边框变蓝。单行框默认高 `theme.ControlHeight`，文字垂直居中，和 kit 的字段一致；点内边距也会聚焦 |
 | `el.Widget(w)` | 嵌入任意 `core.Widget`，比如用 `core.Func` 包起来的一段 Gio 布局 |
 
@@ -507,7 +507,7 @@ card := el.Div().ID("card").W(el.Dp(160)).H(el.Dp(90)).
 
 `AnimatePose` 与 `Translate`、`Opacity`、`Decorate` 组合使用，不覆盖装饰回调。用户在 `Decorate` 内自行加入的变换仍有原有几何限制。姿态内文字使用矢量或原生绘制，不使用可选的数字图片图集，以保留缩放、旋转时的文字质量。
 
-运行 `go run ./examples/components -section motion_pose -lang zh-CN` 可操作卡片和跟随浮层。本节描述当前开发分支，不属于 v0.4.2。进退场、布局过渡和拖拽能力见下文。
+运行 `go run ./examples/components -section motion_pose -lang zh-CN` 可操作卡片和跟随浮层。进退场、布局过渡和拖拽能力见下文。
 
 
 ### 布局过渡
@@ -519,7 +519,7 @@ card := el.Div().ID("card").W(el.Dp(160)).H(el.Dp(90)).
 
 位置相对于同一父元素，滚动不会触发布局过渡；换父元素意味着新身份。首次布局、
 像素密度变化和零尺寸轴直接到达目标。省略声明或移除元素时释放状态。能否只重绘
-仍取决于视图其余部分是否允许保留布局。这些代码位于工作分支，尚未包含在 v0.4.2 中。
+仍取决于视图其余部分是否允许保留布局。
 
 
 ### 跨父容器的共享元素
@@ -630,7 +630,7 @@ if p.Visible {
 这两个 API 都不快照或保留元素树。
 
 运动期间 presence 在 Render 中采样；静止后不再请求帧，也不会阻止其他动画复用
-已经稳定的布局。这些 API 位于当前工作分支，尚未包含在 v0.4.2 中。
+已经稳定的布局。
 
 
 ### 拖拽与松手动画
@@ -665,7 +665,7 @@ card.Draggable(el.DragOptions{
 稳定 ID 保留位移，省略声明会释放拖拽状态。禁用元素或将子树设为 inert 会停止手势，
 不触发回调。减少动态效果时仍可直接拖动，松手立即到达目标。满足条件的回落帧只重绘；
 输入后的首个安静帧仍会重建视图。静止后不再请求帧。Components 的 Motion 页面可
-直接操作。这些 API 位于工作分支，尚未包含在 v0.4.2 中。
+直接操作。
 
 
 弹簧回弹到达弹性边界时会停止向外的速度，最多超出边界 `100*Elastic` dp。快速松手也不会把元素甩出这段范围。
@@ -690,13 +690,13 @@ Morph 先保持公共序列的顺序，再匹配其余相同字符；长文本�
 
 首次声明立即显示。之后的变化从当前画面的字形位置、颜色、透明度和裁剪范围接续，
 中途再次改字也如此。旧文字只负责绘制，不接收输入，也不进入辅助功能树；布局和语义
-使用当前字符串。普通 `Text` 仍不可选中，输入框和可选择文字组件保持原有行为。
+使用当前字符串。普通 `Text` 默认不可选中（需要拖选和复制时可加 `.Selectable()`），
+输入框和可选择文字组件保持原有行为。
 
 动画可以复用已构建的树。静止时只保存当前文字声明，不缓存旧字形或路径。完成、省略
 声明或离开可见区域后释放过渡字形，重新进入视口时直接显示当前文字。连续改字会保留旧字符原有的透明度时钟，
 不会重新启动其退出动画，也不会给慢速弹簧另加时限。减少动态效果或像素密度
-变化时直接到达目标；仅宽度或字体样式变化时直接跟随布局。这些 API 位于工作分支，
-尚未包含在 v0.4.2 中。Components 的 Motion 页面提供计数器和文字重排演示。
+变化时直接到达目标；仅宽度或字体样式变化时直接跟随布局。Components 的 Motion 页面提供计数器和文字重排演示。
 
 `cx.MeasureText(value, size, weight)` 按当前主题和帧缩放测量无宽度限制的单行文本，返回 dp 宽高，复用布局测量缓存。可用于普通文本的溢出判断；自定义字体与继承样式需单独测量。
 
@@ -705,3 +705,22 @@ Morph 先保持公共序列的顺序，再匹配其余相同字符；长文本�
 `OnPointerMove(func(x, y float32))` 观察指针进入和移动，坐标是包含元素变换的本地 dp。它不会拦截子元素的点击。禁用元素和模态浮层背后的元素不接收回调。适合实现距离感应效果，不轮询，也不报告元素外的移动。
 
 `AnimatedFloat` 保存影响布局的数值动画。使用 `Set` 初始化，在 Render 中调用 `Sample(cx, target, transition)`。它使用帧时钟，改变目标时保留弹簧速度，遵循减少动态效果设置，稳定后停止请求帧。仅影响绘制的变换优先使用 `AnimatePose`。
+
+## Liquid Glass 与背景模糊
+
+元素可以声明控件级 Liquid Glass 表面和 GPU 背景模糊，直接对下方已绘制的界面内容进行采样与折射：
+
+```go
+el.Div().Rounded(20).P(16).
+    Glass().GlassTint(theme.Primary).GlassClarity(0.5).
+    Hover(func(s *el.Style) { s.GlassBoost(0.45) }).
+    Child(el.Text("悬浮工具栏"))
+```
+
+- `Glass()` 启用 `GlassRegular`；`GlassStyle(style)` 可选 `GlassRegular`、`GlassClear`、`GlassProminent` 或 `GlassNone`。
+- `GlassTint(c)` 设置半透明着色；`GlassSpecular(x, y)` 按元素内归一化坐标（`0..1`，如来自 `OnPointerMove`）定向高光边；`GlassMerge(spacing)` 设置原生 `NSGlassEffectContainerView` 融合距离（dp）；`GlassClarity(0..1)` 调节大块玻璃面板（>100dp，200dp 起完全生效）的通透度。
+- 在 `Hover` / `Active` 回调中可通过 `Style.GlassBoost(0..1)`、`Style.GlassTint(c)` 与 `Style.GlassClarity(0..1)` 按交互状态调整玻璃质感。
+- `BackdropBlur(radiusDp)` 绘制无折射高光边的纯 GPU 背景模糊；配合 `BackdropBlurMask(start, end)`（纵向 `0..1` 平滑淡变）可实现渐进模糊。
+- `ScrollEdge(hard)` 在悬浮栏下方的滚动内容顶部绘制磨砂边缘（`false` 为柔和渐进过渡，`true` 为清晰硬边）。
+
+GPU 背景折射支持 Metal（macOS/iOS）、OpenGL ES 与 Vulkan；在 macOS 26+ 的玻璃窗口中也支持原生 `NSGlassEffectView`，不支持的后端保留绘制回退。运行 `go run ./examples/liquid-glass` 查看全部 6 个效果页面。

@@ -7,8 +7,8 @@ Create an application with the `keel` scaffold, develop its UI in the generated 
 ## Environment
 
 - Go 1.26.1 or newer.
-- macOS: install Xcode Command Line Tools (`xcode-select --install`). Gio uses cgo (`native/` does not); native capabilities require macOS 14+.
-- Windows: install Go. Linux desktop bindings default to purego: ordinary `go build` needs no `-tags purego` or native development headers. Wayland/X11, xkbcommon and GPU shared libraries are still required at runtime. `-tags giocgo` opts into legacy cgo bindings. See [Native APIs](native.md) for platform support.
+- macOS: install Go; desktop builds use purego with zero cgo, and native capabilities require macOS 14+. Packaging `.app` bundles with `keel build` uses `iconutil` and `codesign` from Xcode Command Line Tools (`xcode-select --install`).
+- Windows and Linux: install Go. Desktop bindings use purego with zero cgo: ordinary `go build` needs no C compiler, build tags, or native development headers. On Linux, Wayland/X11, xkbcommon, and GPU shared libraries are still required at runtime. See [Native APIs](native.md) for platform support.
 
 ## Check the environment
 
@@ -24,7 +24,7 @@ projects that build with Keel alone. To try unreleased changes from a Keel
 checkout, run `go build -o /tmp/keel ./cmd/keel` from the repository root,
 then `/tmp/keel new /tmp/my-notes -replace "$PWD"`.
 
-On macOS, `keel doctor` checks Xcode Command Line Tools and `iconutil`. On Linux, it checks window-system and font development packages. The first run or build downloads dependencies. The Linux doctor development-package checks apply to the legacy cgo backend. See [the macOS `-lobjc` warning](troubleshooting.md#-lobjc-warning-when-linking) if it appears during linking.
+On macOS, `keel doctor` checks Xcode Command Line Tools and `iconutil` (needed for `.app` packaging). On Linux, `keel doctor` checks `pkg-config` entries, though ordinary purego desktop builds only need the runtime shared libraries. The first run or build downloads dependencies.
 
 ## Create a project
 
@@ -58,7 +58,7 @@ building; dependencies must then be cached or downloadable.
 Keel's copies of Gio and go-text are packages inside the Keel module, so the
 generated `go.mod` has a single requirement and an existing app only needs
 `go get github.com/dyike/keel@<version>`. Ordinary `go build` uses the same
-copies without CLI assistance. Linux uses purego by default; macOS can opt in with `CGO_ENABLED=0` or `-tags purego`. See [implementation evidence](desktop-cgo-free-validation.md) for runtime validation limits.
+copies without CLI assistance. Desktop builds on macOS, Windows, and Linux use purego with zero cgo regardless of `CGO_ENABLED`. See [implementation evidence](desktop-cgo-free-validation.md) for runtime validation limits.
 
 ## Write your first window
 
@@ -158,13 +158,13 @@ keel build -target android    # Android SDK + NDK + JDK; development APK
 keel build -n                 # Print commands without executing them
 ```
 
-Output goes to `dist/`; change it with `-o`. Builds strip symbols, debug information, and local paths by default (`-s -w -trimpath`), reducing size by about a quarter. Crash traces still show function names. Add `-debug` when using a debugger. Android native libraries are always stripped by gogio; see [Android](android.md). Syntax highlighting and network images each add about 4 MB and are optional: uncomment their imports in the generated `main.go` when needed. See [Optional features and binary size](kit.md#optional-features-and-binary-size). macOS, Android and browser packaging use Keel's built-in copy of Gio's packager, gogio, so nothing extra is downloaded.
+Output goes to `dist/`; change it with `-o`. Release builds strip symbols, debug information, and local paths by default (`-s -w -trimpath`) and enable `-tags noautomation` (omitting the automation socket server, shadow window, and dev reload hooks, saving ~600 KB). Crash traces still show function names. Add `-debug` when using a debugger or keeping automation hooks. Android native libraries are always stripped by gogio; see [Android](android.md). Desktop builds (macOS/Windows) embed only Go Regular as a fallback font unless `-tags embedgofonts` is set. Syntax highlighting (`ui/highlight`, or the smaller `ui/highlight/common` and `ui/highlight/golang` subsets) and network images (`ui/netimage`) are optional: uncomment their imports in the generated `main.go` when needed. See [Optional features and binary size](kit.md#optional-features-and-binary-size). macOS, Android and browser packaging use Keel's built-in copy of Gio's packager, gogio, so nothing extra is downloaded.
 
 | Target | Output | Icon | Build host |
 | --- | --- | --- | --- |
-| `darwin` | `dist/My Notes.app` | Generates `icon.icns` inside the bundle | macOS with cgo and `iconutil` |
+| `darwin` | `dist/My Notes.app` | Generates `icon.icns` inside the bundle | macOS with `iconutil` and `codesign` (no cgo required) |
 | `windows` | `dist/my-notes.exe` and `my-notes.ico` | Embeds 14 icon sizes in the executable | Any platform; no cgo required |
-| `linux` | `dist/linux/`: executable, `<appid>.desktop`, icons, and `install.sh` | Uses the hicolor icon theme | Linux with Wayland/X11 development headers |
+| `linux` | `dist/linux/`: executable, `<appid>.desktop`, icons, and `install.sh` | Uses the hicolor icon theme | Linux (no cgo or development headers required) |
 | `ios` | `dist/ios/my-notes.app`; `-device` produces a signed `.ipa` | iPhone/iPad assets | macOS with full Xcode |
 | `android` | `dist/android/my-notes.apk` | Density variants and adaptive icon | Android SDK, NDK and JDK |
 | `js` | `dist/web/` | — | Any platform |

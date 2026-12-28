@@ -6,7 +6,7 @@
 
 Gio 自带的 Go 字体没有中文，中文靠系统字体回退。自动回退有时会选到缺字的字体，比如粗体标题里的"组"显示成方框。
 
-`theme.Face` 固定了字体优先级：苹方 → 冬青黑体 → 微软雅黑 → Noto Sans CJK。在 Linux 上显示方框，说明这几种都没装，装上 Noto CJK 字体即可（Debian/Ubuntu：`fonts-noto-cjk`）。要用别的字体，改 `theme.Face`，把字体族名放在最前面。
+`theme.Face` 固定了跨平台兜底优先级：苹方 → 冬青黑体 → 微软雅黑 → Noto Sans CJK（Linux 桌面端会先通过 `gsettings` 和 `fc-match` 读取系统字体偏好）。在 Linux 上显示方框，说明系统里没有安装中文字体，装上 Noto CJK 字体即可（Debian/Ubuntu：`fonts-noto-cjk`）。要用别的字体，改 `theme.Face`，把字体族名放在最前面。
 
 ## Linux（WSLg、GNOME Wayland）标题栏里的中文显示成方框
 
@@ -69,7 +69,7 @@ Gio 的 `LineHeightScale` 为 0 时会使用默认的 1.2 倍行高。若视口�
 ld: warning: ignoring duplicate libraries: '-lobjc'
 ```
 
-Gio 和 `native/internal/sys` 都声明了链接 `libobjc`，链接器提示重复并自动去重。不影响结果，忽略即可。
+在早期基于 cgo 的 Keel 版本中，或应用自身引入了链接 `libobjc` 的第三方 cgo 依赖时，链接器可能会提示重复的 `-lobjc` 并自动去重。当前 Keel 的 macOS 桌面端已全部迁移到 purego（零 cgo），默认不会再触发该警告；若由其他 cgo 依赖引起，不影响产物，忽略即可。
 
 ## 界面没刷新，或者 -race 报数据竞争
 

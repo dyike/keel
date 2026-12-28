@@ -44,7 +44,9 @@ separating import-only changes from implementation changes.
 | Idle resources | Temporary coverage textures become purgeable on Metal when no near-term frame is requested. Idle trimming releases caches and scratch buffers; after one second without drawing, macOS also shrinks spare drawable surfaces to 1×1. The next frame restores them. Compiled pipelines remain cached. | [path.go](../gio/gpu/path.go), [metal_idle_macos.go](../gio/app/metal_idle_macos.go), [trim regression](../gio/gpu/headless/trim_darwin_test.go), [native idle regression](../gio/app/metal_idle_macos_test.go). |
 | Pipeline creation | Color, image, gradient and stencil resources initialize on first use, reducing unused shader allocations in simple scenes. | [gpu.go](../gio/gpu/gpu.go), [lazy pipeline lifecycle test](../gio/gpu/lazy_pipeline_test.go). |
 | Mutable images | Upstream treats every ImageOp as immutable: changed pixels need a new ImageOp, so the renderer creates and uploads a whole new texture. paint.NewMutableImageOp keeps one texture per image; after Invalidate(rect) each renderer uploads only the areas changed since its last upload, or the whole image when it is more than 32 changes behind. paint.FilterLinearNoMipmap samples linearly without building mipmaps, for images that change often and are not drawn below half size. | [paint.go](../gio/op/paint/paint.go), [dirty.go](../gio/internal/dirty/dirty.go), [gpu.go](../gio/gpu/gpu.go); [partial upload, tint and filter tests](../gio/gpu/mutable_image_test.go). |
-| Surface images | Upstream can only draw pixels it uploads itself. paint.NewSurfaceOp shows a platform surface (an IOSurface on Apple platforms) that its owner replaces with Surface.Set, such as a hardware video decoder's output; the renderer wraps each new picture in a texture through driver.SurfaceTextureDevice instead of copying it. Metal implements it through purego; devices without it draw a transparent pixel. | [surface.go](../gio/internal/surface/surface.go), [gpu.go](../gio/gpu/gpu.go), [surface_darwin.go](../gio/gpu/internal/metal/surface_darwin.go); [renderer](../gio/gpu/surface_image_test.go), [Metal texel](../gio/gpu/internal/metal/surface_darwin_test.go) and [headless drawing](../gio/gpu/headless/surface_darwin_test.go) tests. |
+| Surface images | Upstream can only draw pixels it uploads itself. paint.NewSurfaceOp shows a platform surface (an IOSurface on Apple platforms, or a DMA-BUF on Linux Vulkan) that its owner replaces with Surface.Set, such as a hardware video decoder's output; the renderer wraps each new picture in a texture through driver.SurfaceTextureDevice instead of copying it. Metal and Linux Vulkan implement it through purego; unsupported devices draw a transparent pixel. | [surface.go](../gio/internal/surface/surface.go), [gpu.go](../gio/gpu/gpu.go), [surface_darwin.go](../gio/gpu/internal/metal/surface_darwin.go), [surface_linux.go](../gio/gpu/internal/vulkan/surface_linux.go), [dmabuf_linux.go](../gio/internal/vk/dmabuf_linux.go); [renderer](../gio/gpu/surface_image_test.go), [Metal texel](../gio/gpu/internal/metal/surface_darwin_test.go), [Vulkan Linux](../gio/gpu/internal/vulkan/surface_linux_test.go) and [headless drawing](../gio/gpu/headless/surface_darwin_test.go) tests. |
+| Backdrop Liquid Glass | `paint.GlassOp` and `driver.BackdropGlassDevice` sample, blur and refract the pixels behind a control surface (including progressive blur masks and scroll edges). Implemented across Metal, OpenGL ES and Vulkan, with Vulkan scratch textures matching the render pass output format. | [glass.go](../gio/op/paint/glass.go), [glass_darwin.go](../gio/gpu/internal/metal/glass_darwin.go), [vulkan.go](../gio/gpu/internal/vulkan/vulkan.go); `examples/liquid-glass`. |
+| Shared GPU devices & Wayland Vulkan | Reference-counted GPU devices are shared across windows on D3D11, Metal, X11 Vulkan and Wayland Vulkan. Wayland prefers Vulkan before EGL, loads cursors lazily on first pointer interaction, and trims oversized (> 2 MiB) Vulkan staging buffers after idle frames. Default darwin/ios Metal builds exclude OpenGL backend registration unless `-tags nometal` is set. | [wayland_vulkan_test.go](../gio/app/wayland_vulkan_test.go), [backend_opengl.go](../gio/gpu/backend_opengl.go), [backend_noopengl_test.go](../gio/gpu/backend_noopengl_test.go). |
 | Opaque clear correctness | Clearing the whole window now discards covered opacity layers and their paint operations together. Previously stale layer indexes could replace later foreground operations and hide glyphs in overlays. | [gpu.go](../gio/gpu/gpu.go), [opaque-clear regressions](../gio/gpu/opaque_clear_test.go). |
 
 These patches extend Gio's renderer and resource policy. They do not establish
@@ -54,9 +56,10 @@ textures, font faces or all process memory.
 
 ## Gio: text, editing and input
 
-Gio still shapes text and computes its layout. Keel adds a raster hook so
-`ui/theme` can supply CoreText glyph pixels on macOS; the Gio foundation does
-not import Keel's theme or native packages.
+Gio still shapes text and computes its layout. Keel adds a raster hook and
+CoreText platform shaping on macOS and iOS so `ui/theme` can supply native
+CoreText glyph pixels through purego; the Gio foundation does not import Keel's
+theme or native packages.
 
 | Change | Before and after | Source and regression |
 | --- | --- | --- |
@@ -67,8 +70,9 @@ not import Keel's theme or native packages.
 | Input clip pruning | Adjacent drawing-only leaf clips no longer accumulate in input collection. Clips carrying handlers, cursor, semantics or window actions remain. | [pointer.go](../gio/io/input/pointer.go), [randomized routing comparisons](../gio/io/input/clip_prune_test.go). |
 
 GlyphFile reports no usable file identity for in-memory or varied faces.
-CoreText integration therefore needs fallback behavior; the hook does not
-replace shaping, and its presence does not make the macOS text binding cgo-free.
+CoreText integration therefore needs fallback behavior. On macOS, CoreText
+matching, shaping and rasterization all run through purego (`ui/theme/coretext_purego_darwin.go`)
+with zero cgo; iOS shares the same CoreText font lookup and shaping path.
 
 ## Gio: native window events
 
@@ -79,7 +83,9 @@ replace shaping, and its presence does not make the macOS text binding cgo-free.
 | macOS resize | Three CAMetalLayer drawables remain available while rendering because Core Animation can retain two presented surfaces during resize. Idle trimming still shrinks spare surfaces. | [metal_macos_purego.go](../gio/app/metal_macos_purego.go), [native resize regression](../gio/app/metal_resize_macos_test.go). |
 | Wayland teardown | An invalid WaylandViewEvent is returned before native destruction. Destruction waits for the consumer's next Event call, giving it time to release proxies and private queues while the connection is alive. | [deferred_teardown.go](../gio/app/deferred_teardown.go), [os_wayland.go](../gio/app/os_wayland.go), [teardown regression](../gio/app/deferred_teardown_test.go). |
 | Wayland Window.Run | Callbacks are queued and drained on the native event thread rather than executed on a background caller. Shutdown stops wakeups and releases waiting callers, avoiding frame-ops resets racing GPU consumption. | [event_funcs.go](../gio/app/event_funcs.go), [queue regression](../gio/app/event_funcs_test.go), [Wayland lifecycle regression](../gio/app/os_wayland_lifecycle_test.go). |
-| Native ABI feasibility | Added no-cgo tests exercise Objective-C aggregate callbacks, super calls and copied blocks. These are probes for later binding migration, not a replacement AppKit backend. | [ABI probes](../gio/internal/nativeabi/abi_darwin_test.go). |
+| Mobile insets, keyboard & touch fling | iOS computes actual bottom keyboard overlap in root view coordinates (handling Stage Manager and floating iPad keyboards); Android separates IME insets for `EdgeToEdge` and uses `DeviceDefault` theme; touch scroll/fling reduces friction and improves high-DPI inertia. | [keyboard_ios_overlap.go](../gio/app/keyboard_ios_overlap.go), [keyboard_ios_overlap_test.go](../gio/app/keyboard_ios_overlap_test.go), [os_android.go](../gio/app/os_android.go), [fling_test.go](../gio/internal/fling/fling_test.go). |
+| Desktop keys & Punycode | Insert is dispatched on all desktop backends and keypad Page Up/Down on XKB; `newURLEvent` replaces `golang.org/x/net/idna` with a zero-dependency RFC 3492 Punycode decoder. | [punycode.go](../gio/app/punycode.go), [punycode_test.go](../gio/app/punycode_test.go). |
+| Native ABI feasibility | Added no-cgo tests exercise Objective-C aggregate callbacks, super calls and copied blocks used by the purego AppKit/Metal bindings. | [ABI probes](../gio/internal/nativeabi/abi_darwin_test.go). |
 
 There are also keyed-struct-literal vet fixes in
 [internal/f32](../gio/internal/f32/f32.go) and
@@ -116,12 +122,15 @@ adapter and SDK/signing orchestration live in the CLI. The
 external apps and a custom widget, versioned CLI installation, Windows/Web
 packaging and macOS packaged IDs/arguments.
 
-The macOS idle helper already uses purego, but AppKit, Metal/GL/headless and
-CoreText still have cgo bindings. Linux X11/Wayland/EGL/GL/Vulkan migration is
-also pending. The ABI probes currently establish native arm64 feasibility;
-native amd64 execution and complete IME protocol parity remain open.
-See [current validation evidence](desktop-cgo-free-validation.md), rather than
-interpreting the patch list as Desktop CGO-Free acceptance.
+macOS, Linux and Windows desktop bindings now run on purego with zero cgo
+regardless of `CGO_ENABLED` (legacy desktop cgo/ObjC files have been removed,
+and `internal/gogio` honors `CGO_ENABLED` when packaging macOS apps). iOS also
+uses purego bindings in Go code, though Go's mobile build modes still set
+`CGO_ENABLED=1`; Android keeps cgo for its JNI window shell. Runtime acceptance
+on Intel Mac (`darwin/amd64`), real Chinese IME and physical mobile devices
+remains pending hardware verification. See
+[current validation evidence](desktop-cgo-free-validation.md) for historical
+step-by-step records and limits.
 
 ## Validation and upstream updates
 

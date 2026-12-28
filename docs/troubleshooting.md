@@ -6,7 +6,7 @@ English | [简体中文](troubleshooting.zh-CN.md)
 
 The Go font that comes with Gio does not have Chinese characters, and Chinese characters fall back to the system fonts. Automatic fallback sometimes selects fonts with missing characters, for example, the "group" in a bold title is displayed as a box.
 
-`theme.Face` Fixed font priority: Apple → Holly Helvetica → Microsoft Yahei → Noto Sans CJK. A box is displayed on Linux, indicating that none of these are installed. Just install the Noto CJK font (Debian/Ubuntu: `fonts-noto-cjk`). To use a different font, change `theme.Face` and put the font family name first.
+`theme.Face` defines the cross-platform fallback order: PingFang → Hiragino Sans GB → Microsoft YaHei → Noto Sans CJK (on Linux desktop, Keel also queries your desktop font settings via `gsettings` and `fc-match` first). Boxes on Linux mean no CJK font is installed — install Noto CJK (Debian/Ubuntu: `fonts-noto-cjk`). To use another font, put its family name at the start of `theme.Face`.
 
 ## Chinese in the title bar of Linux (WSLg, GNOME Wayland) is displayed as a box
 
@@ -69,7 +69,7 @@ Gio's `LineHeightScale` of 0 uses the default row height of 1.2x. If the viewpor
 ld: warning: ignoring duplicate libraries: '-lobjc'
 ```
 
-Both Gio and `native/internal/sys` declare the link `libobjc`. The linker prompts for duplication and automatically removes the duplication. It does not affect the results and can be ignored.
+In older cgo-based Keel releases (or when your own application links cgo/Objective-C libraries alongside `libobjc`), the linker may report duplicate `-lobjc` entries and deduplicate them automatically. Current desktop macOS builds of Keel use purego with zero cgo and do not emit this warning. When it does appear from third-party cgo dependencies, it does not affect the binary and can be ignored.
 
 ## The interface is not refreshed, or -race reports data competition.
 

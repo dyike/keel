@@ -8,7 +8,7 @@
 go run ./examples/liquid-glass
 ```
 
-该示例通过 6 个页面完整展示 Keel 的 Metal GPU Liquid Glass 能力：
+该示例通过 6 个页面完整展示 Keel 的 GPU 背景折射 Liquid Glass 能力（macOS/iOS 使用 Metal，Linux/Android/Windows 使用 OpenGL ES 与 Vulkan）：
 
 - **Overview**：全部特性的概览卡片与快捷跳转。
 - **Over a page**：悬浮 Liquid Glass 工具栏实时折射下方滚动的彩色区块。

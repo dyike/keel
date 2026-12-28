@@ -14,6 +14,7 @@ message := kit.TextArea("Message").AutoGrow(2, 8)
 - `Value()` / `SetValue`; `OnChange` is called after each edit, and `OnSubmit` is called when Enter is pressed in the single-line box.
 - `Password()` masks the content, `MaxLength(n)` limits the number of characters, and `Filter(chars)` only accepts these characters (filtered for both input and paste).
 - `Clearable()` displays a clear button when there is content. After clearing, the focus remains in the input box.
+- `SuffixAlign(el.Align)` overrides cross-axis alignment for `Suffix` (for example `el.End` to anchor a send button to the bottom-right of a growing `TextArea`).
 - `SetError(msg)` displays errors below and turns the border red, which is automatically cleared when the user edits again; `Form` uses it to display the verification results.
 - `SetDisabled`, `SetReadOnly`; when read-only, you can select and copy, but cannot edit.
 - The text box will fill the width given by the parent container. `FocusID()` returns the element ID of the text box, which can be passed to `cx.Focus`.

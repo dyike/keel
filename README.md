@@ -27,7 +27,7 @@ go test -race ./...
 
 These examples default to English; pass `-lang zh-CN` to run them in Chinese.
 
-Requires Go 1.26+. On macOS, install Xcode Command Line Tools. On Linux, install the Wayland/X11 development packages; `keel doctor` checks the environment. Browse the [documentation and live gallery](https://keel.dyike.com).
+Requires Go 1.26+. Desktop builds on macOS, Windows, and Linux use purego with zero cgo; no C compiler or Wayland/X11 development headers are required (Linux still needs Wayland/X11, xkbcommon, and GPU shared libraries at runtime, and `keel build` on macOS uses `iconutil` and `codesign`). `keel doctor` checks the environment. Browse the [documentation and live gallery](https://keel.dyike.com).
 
 ## Documentation
 

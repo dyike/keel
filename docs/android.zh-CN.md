@@ -59,3 +59,5 @@ KEEL_ANDROID=1 go test ./cmd/keel -run TestNewAndroidProjectBuilds -count=1
 本次验证环境为 Apple Silicon、platform SDK 35、build-tools 35.0.0、NDK 27.0.12077973、JDK 21。已完成 arm64/amd64 APK 打包，以及 API 35 arm64 模拟器的覆盖安装、首屏、中文显示、按钮点击、软键盘拉丁字符输入、返回收起键盘和前后台恢复。build-tools 34 的 D8 在 JDK 21 下失败，请升级至 35 或更新版本。真机、拼音组合输入和完整窄屏组件交互仍需验收。
 
 Android 会直接加载系统 `NotoSansCJK-Regular.ttc` 或 `NotoSansSC-Regular.otf`，避免默认字体扫描缺少可用缓存目录时中文显示方框。OEM 没有这些字体时，可在启动前用 `theme.LoadFonts` 加载应用自带的 CJK 字体。
+
+需要让画面延伸到状态栏和导航栏后方时，可设置 `window.Options{EdgeToEdge: true}` 并通过 `Window.SafeInsets()` 读取安全区边距。Android 将软键盘（IME）insets 与系统栏安全区分离，`EdgeToEdge` 开启时可用布局高度仍会自动避开软键盘；生成的清单默认使用系统的 `DeviceDefault` 主题。

@@ -31,6 +31,7 @@ window.Main()
 | `OnClose` | Called after the window is destroyed, running in the lock, you can directly modify the component |
 | `KeepState` | A pointer to application state that survives `keel run` reloads: exported fields, JSON-encoded before the reload and decoded by `Open` after it, all or nothing. Unused outside `keel run`; see [Getting started · Run](getting-started.md#run) |
 | `Frameless` | Hide the system title bar. The content starts from the top edge of the window. The application draws the title bar by itself, usually using [kit.TitleBar](kit/title_bar.md). When not set, if the synthesizer on Linux does not draw a title bar (WSLg, GNOME Wayland), keel will draw a title bar following the theme and font |
+| `EdgeToEdge` | On mobile (iOS/Android), render `Content` across the full framebuffer behind the status bar and home indicator instead of insetting the layout context; read safe-area insets with `Window.SafeInsets()`. Soft-keyboard overlap is still subtracted from available height. |
 | `TopMost` | Keep a launcher or utility above ordinary windows. This does not activate the app. Call `Raise()` when showing a resident app in response to a hotkey. |
 
 `window.Open` can be called before `window.Main()` or in any callback to open a new window at runtime.
@@ -62,9 +63,9 @@ Import `image/color` for the transparent color. `el.Root` supplies a theme backg
 
 `GlassRegular` and `GlassClear` use `NSGlassEffectView` on macOS 26+ when built with a macOS 26+ SDK. Older systems or SDKs fall back to `NSVisualEffectView`. `GlassFrosted` always uses traditional vibrancy. `CornerRadius` is in dp; zero keeps the system's default glass curvature. Invalid styles, negative radii and non-finite radii panic.
 
-The AppKit material occupies the native window root and samples windows behind the application. Gio draws text and layouts into its transparent Metal layer inside that root and keeps input handling. The linear half-float surface preserves translucent colors and dark-tone precision. `GlassSupported()` reports native backdrop support in this build; `LiquidGlassSupported()` reports Liquid Glass support. Windows, Linux, browsers, iOS and `-tags=nometal` builds retain the opaque theme background. Windows without `Glass` keep their existing rendering path.
+The AppKit material occupies the native window root and samples windows behind the application. Gio draws text and layouts into its transparent Metal layer inside that root and keeps input handling. The linear half-float surface preserves translucent colors and dark-tone precision. iOS also supports `Options.Glass` via `UIVisualEffectView` (`UIGlassEffect` on iOS 26+, system material on earlier versions). `GlassSupported()` reports native backdrop support in this build; `LiquidGlassSupported()` reports Liquid Glass support. Windows, Linux, browsers, and `-tags=nometal` builds retain the opaque theme background. Windows without `Glass` keep their existing rendering path.
 
-The material follows native appearance and system accessibility settings and stays active when the window loses key status; choose a matching Go palette for the foreground. This API covers the window content area; it does not provide per-control refraction or glass morphing. Off-screen `Screenshot` and automation images cannot include native compositor effects. Verify those in a real window.
+The material follows native appearance and system accessibility settings and stays active when the window loses key status; choose a matching Go palette for the foreground. This window option covers the window content area; for per-control Liquid Glass surfaces and GPU backdrop blur/refraction inside a view, see [Elements and views · Liquid Glass](el.md#liquid-glass-and-backdrop-blur). Off-screen `Screenshot` and automation images cannot include native compositor effects. Verify those in a real window.
 
 ```sh
 go run ./examples/glass -backdrop
@@ -112,6 +113,7 @@ Packaged apps carry their own icon. During development, `keel run` reads `icon`,
 | `ToggleMaximize()` | Maximize (zoom on macOS), restore when maximized |
 | `Maximized()` | Whether it is currently maximized, read in the UI code |
 | `Frameless()` | Whether to have a borderless window |
+| `SafeInsets()` | Latest platform safe-area insets (`Top`, `Bottom`, `Left`, `Right` in dp), populated every frame; useful with `Options.EdgeToEdge` |
 | `Closed() bool` | Whether the window has been destroyed. Called in a callback or `core.Update` |
 
 `Close`, `Raise`, and `Activate` are asynchronous: the call returns immediately and the action is not executed until the current callback ends. So if you read `w.Closed()` immediately after `w.Close()`, you still get `false`. They are designed this way to avoid deadlocks, for the reasons described in [Architecture · Cannot wait for main thread](architecture.md#avoid-waiting-for-the-main-thread-while-holding-the-lock) within a lock.
@@ -194,7 +196,7 @@ Use `SetApplicationMenu` for a one-time installation or retain a `NewMenuBar` co
 
 Standard editing actions preserve editor focus. Keel inputs, text areas and rich document editors handle copy, cut, paste, select all, undo and redo, respecting password and read-only restrictions. Custom editors call `core.NextEditAction(gtx, focusTag)` during Layout and apply their own semantics; terminals can handle copy, paste and select all without sending undo as shell control characters. `OnSelect` still overrides standard actions. Application shortcuts are not global hotkeys.
 
-`SystemAppearance()` reads the system light/dark preference on macOS and Windows. Linux reads the desktop portal asynchronously and caches it, initially falling back to light. `SetNativeAppearance(window.AppearanceDark)` selects native chrome style, while `AppearanceSystem` restores the system setting. It does not replace the application's custom Go palette. Query `NativeAppearanceSupported()` for capability; only macOS currently supports changing native chrome. Applications remain free to use `theme.Apply` for their own themes.
+`SystemAppearance()` reads the system light/dark preference on macOS, iOS and Windows. Linux reads the desktop portal asynchronously and caches it, initially falling back to light. `SetNativeAppearance(window.AppearanceDark)` selects native chrome style (and updates the status bar style on iOS), while `AppearanceSystem` restores the system setting. It does not replace the application's custom Go palette. Query `NativeAppearanceSupported()` for capability; macOS and iOS support changing native chrome. Applications remain free to use `theme.Apply` for their own themes.
 
 Native test fixtures are available only with `-tags=keelnativeqa`, for menu, input-method and application-icon regression checks. Normal builds do not include those test APIs.
 
@@ -265,3 +267,30 @@ window.MainWithOptions(window.MainOptions{
 ```
 
 Call `window.Quit()` for explicit exit, from UI callbacks, background goroutines or with no windows. It runs remaining windows' `OnClose` callbacks followed by application `OnQuit`, once each under the frame lock, then exits the process. Main does not return and ordinary defers do not run. Callbacks must not wait for another `core.Update` or synchronously wait for the main thread. Closed windows remain closed: reopen with `window.Open` and keep business state outside the window. `OnClose` reports destruction and cannot intercept closure. See `examples/tray`.
+
+## Native file dialogs
+
+`window.ChooseFiles(options, done)` opens the platform's native file or directory picker asynchronously with zero cgo and invokes `done` once on a background goroutine. It is safe to call from UI callbacks under the frame lock; wrap UI updates inside `core.Update`.
+
+```go
+window.ChooseFiles(window.FileDialogOptions{
+    Title:    "Select images",
+    Multiple: true,
+    Filters: []window.FileDialogFilter{
+        {Name: "Images", Extensions: []string{"png", "jpg", "webp"}},
+    },
+}, func(res window.FileDialogResult) {
+    if res.Err != nil || len(res.Paths) == 0 {
+        return // error or user cancelled (empty Paths and nil Err)
+    }
+    core.Update(func() { openFiles(res.Paths) })
+})
+```
+
+`FileDialogOptions` supports `Title`, `Directory` (folder selection), `Multiple`, `DefaultDirectory`, and `Filters` (extensions with or without a leading dot). Backends: macOS AppKit `NSOpenPanel` (purego), Linux XDG Desktop Portal with `zenity`/`kdialog` fallback, and Windows COM `IFileOpenDialog`. Unsupported platforms return `window.ErrFileDialogUnsupported` in `FileDialogResult.Err`.
+
+## Haptic feedback
+
+`window.TriggerHaptic(style)` plays a short native tactile pulse when supported (`HapticLight`, `HapticMedium`, `HapticHeavy`, `HapticSelection`). Query `window.HapticSupported()` for availability.
+
+macOS uses `NSHapticFeedbackManager` and iOS uses UIKit impact/selection feedback generators (both through purego, no cgo). On unsupported platforms and during headless tests, `TriggerHaptic` is a no-op.

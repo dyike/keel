@@ -7,8 +7,8 @@
 ## 环境
 
 - Go 1.26.1 或更新。
-- macOS：安装 Xcode Command Line Tools（`xcode-select --install`）。Gio 走 cgo（`native/` 不用）；原生能力要求 macOS 14+。
-- Windows：安装 Go 即可开始；Linux 桌面绑定默认使用 purego，普通 `go build` 无需 `-tags purego` 或原生开发头文件，运行时仍需 Wayland/X11、xkbcommon 和 GPU 动态库。`-tags giocgo` 可选择旧 cgo 绑定。各平台的原生能力见 [原生能力](native.zh-CN.md)。
+- macOS：安装 Go 即可构建（桌面端已使用 purego，无需 cgo）；原生能力要求 macOS 14+。用 `keel build` 打包 `.app` 时需要 Xcode Command Line Tools 中的 `iconutil` 和 `codesign`（`xcode-select --install`）。
+- Windows 与 Linux：安装 Go 即可开始。桌面绑定默认使用 purego（零 cgo），普通 `go build` 无需 C 编译器、构建标签或原生开发头文件；Linux 运行时仍需 Wayland/X11、xkbcommon 和 GPU 动态库。各平台的原生能力见 [原生能力](native.zh-CN.md)。
 
 ## 检查环境
 
@@ -24,7 +24,7 @@ keel doctor
 `go build -o /tmp/keel ./cmd/keel`，再执行
 `/tmp/keel new /tmp/my-notes -replace "$PWD"`。
 
-macOS 会检查 Xcode 命令行工具和 `iconutil`；Linux 会检查窗口系统与字体相关的开发包。首次运行或打包需要下载依赖。Linux doctor 的开发包检查适用于旧 cgo 后端。macOS 的 `-lobjc` 链接警告见 [常见问题](troubleshooting.zh-CN.md#链接时出现--lobjc-警告)。
+macOS 会检查 Xcode 命令行工具和 `iconutil`（`.app` 打包用）；Linux 会检查 `pkg-config` 项，但普通 purego 桌面构建只需运行时动态库。首次运行或打包需要下载依赖。
 
 ## 新建项目
 
@@ -50,7 +50,7 @@ keel run
 
 `-keel <版本>` 选择精确的 Keel 发布（默认为 CLI 自身版本，或最新版）。`-replace <Keel 检出目录>` 改为从本地检出目录引用 Keel，用于开发 Keel，路径可含空格。`-offline` 不拉依赖而写入文件：精确的 `-keel vX.Y.Z` 不需要缓存元数据，`latest` 等查询需要缓存解析结果。构建前执行 `go mod tidy`，届时依赖须已缓存或可下载。
 
-Keel 的 Gio 和 go-text 副本是 Keel 模块里的包，所以生成的 `go.mod` 只有一条 require，已有应用只需 `go get github.com/dyike/keel@<版本>`。直接 `go build` 即可使用同样的副本，无需 CLI 包装。Linux 默认使用 purego；macOS 可通过 `CGO_ENABLED=0` 或 `-tags purego` 启用。运行时验证范围见[实现验证记录](desktop-cgo-free-validation.zh-CN.md)。
+Keel 的 Gio 和 go-text 副本是 Keel 模块里的包，所以生成的 `go.mod` 只有一条 require，已有应用只需 `go get github.com/dyike/keel@<版本>`。直接 `go build` 即可使用同样的副本，无需 CLI 包装。macOS、Windows 和 Linux 桌面端无论是否开启 `CGO_ENABLED` 都使用 purego（零 cgo）。运行时验证范围见[实现验证记录](desktop-cgo-free-validation.zh-CN.md)。
 
 ## 写第一个窗口
 
@@ -150,13 +150,13 @@ keel build -target android    # Android SDK + NDK + JDK，开发 APK
 keel build -n                 # 只打印要执行的命令
 ```
 
-输出在 `dist/`（`-o` 可改）。打包默认去掉符号表、调试信息和本机路径（`-s -w -trimpath`），体积约小四分之一，崩溃时仍会打印函数名；要用调试器时加 `-debug` 保留。Android 原生库会被 gogio 固定剥离符号，见 [Android](android.zh-CN.md)。代码高亮和网络图片各约 4 MB，默认不链接，生成的 `main.go` 里有两行注释，用到时取消注释，见 [kit · 可选功能与体积](kit.zh-CN.md#可选功能与体积)。macOS、Android 和浏览器打包使用 Keel 内置的 Gio 打包工具 gogio 副本，无需额外下载。
+输出在 `dist/`（`-o` 可改）。发布打包默认去掉符号表、调试信息和本机路径（`-s -w -trimpath`），并启用 `-tags noautomation`（去掉自动化 socket 服务、影子窗口和热重载挂钩，减少约 600 KB）；崩溃时仍会打印函数名，要用调试器或保留自动化挂钩时加 `-debug`。Android 原生库会被 gogio 固定剥离符号，见 [Android](android.zh-CN.md)。桌面端（macOS/Windows）默认仅内嵌 Go Regular 兜底字体，传入 `-tags embedgofonts` 可恢复完整 Go 字体。代码高亮（完整版 `ui/highlight`，或更轻量的 `ui/highlight/common`、`ui/highlight/golang`）和网络图片（`ui/netimage`）默认不链接，生成的 `main.go` 里有注释，用到时取消注释，见 [kit · 可选功能与体积](kit.zh-CN.md#可选功能与体积)。macOS、Android 和浏览器打包使用 Keel 内置的 Gio 打包工具 gogio 副本，无需额外下载。
 
 | 目标 | 产物 | 图标 | 能在哪里打包 |
 | --- | --- | --- | --- |
-| `darwin` | `dist/My Notes.app` | 生成 `icon.icns` 写进包里 | macOS（需要 cgo 和 `iconutil`） |
+| `darwin` | `dist/My Notes.app` | 生成 `icon.icns` 写进包里 | macOS（需要 `iconutil` 和 `codesign`，不需要 cgo） |
 | `windows` | `dist/my-notes.exe` 和 `my-notes.ico` | 14 个尺寸嵌进 .exe | 任何系统（不需要 cgo） |
-| `linux` | `dist/linux/`：程序、`<appid>.desktop`、各尺寸图标、`install.sh` | 装进 hicolor 图标主题 | Linux（需要 Wayland/X11 开发头文件） |
+| `linux` | `dist/linux/`：程序、`<appid>.desktop`、各尺寸图标、`install.sh` | 装进 hicolor 图标主题 | Linux（不需要 cgo 或开发头文件） |
 | `ios` | `dist/ios/my-notes.app`；`-device` 输出签名 `.ipa` | iPhone/iPad 图标资源 | macOS（完整 Xcode） |
 | `android` | `dist/android/my-notes.apk` | 各密度图标与 adaptive icon | Android SDK、NDK、JDK |
 | `js` | `dist/web/` | — | 任何系统 |

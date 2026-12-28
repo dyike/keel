@@ -6,13 +6,15 @@ Window: open, close, bring to front (including activation token), window shortcu
 
 | File | Responsibility |
 | --- | --- |
-| `window.go` | `Open`, `Main`, `Options` (including `Overlay`), `Window` (`Raise`, `Activate`, `WaylandDisplay`…) |
+| `window.go` | `Open`, `Main`, `Options` (including `Overlay`, `EdgeToEdge`), `Window` (`Raise`, `Activate`, `WaylandDisplay`, `SafeInsets`…) |
 | `file_dialog*.go` | `ChooseFiles`: native file and directory picker (macOS AppKit `NSOpenPanel` via purego, Linux XDG Desktop Portal with `zenity`/`kdialog` fallback, Windows COM `IFileOpenDialog`; zero cgo) |
+| `haptic*.go` | `TriggerHaptic`, `HapticSupported`: tactile feedback via `NSHapticFeedbackManager` (macOS) and UIKit feedback generators (iOS) through purego |
+| `appearance*.go` | `SystemAppearance`, `SetNativeAppearance`, `NativeAppearanceSupported` (macOS AppKit, iOS UIKit with status bar style, Windows registry, Linux desktop portal) |
 | `memory.go` | Opt-in process-wide idle Go heap reclamation |
 | `shortcut.go` | Shortcut key analysis and distribution |
 | `icon*.go` | `SetIcon`: The runtime application icon (macOS Dock, Windows window, X11 `_NET_WM_ICON`), the shape is cut out by `internal/appicon` according to the platform specification |
 | `root.go` | Window root view: background, scroll, 24dp margins |
-| `glass*` | Opt-in macOS glass backdrop, transparent Metal rendering and platform fallback; see [usage](../../docs/app.md#macos-glass-backdrop) |
+| `glass*` | Opt-in macOS (`NSGlassEffectView` / `NSVisualEffectView`) and iOS (`UIGlassEffect` / `UIVisualEffectView`) glass backdrop, transparent Metal rendering and platform fallback; see [usage](../../docs/app.md#macos-glass-backdrop) |
 | `position_*` | First display centered; macOS calculated based on available screen area, other platforms use Gio actions |
 | `screenshot.go` | `Screenshot` Off-screen rendering to PNG |
 | `decorations*.go` | Linux compositor is drawn by Keel when not drawing title bar |

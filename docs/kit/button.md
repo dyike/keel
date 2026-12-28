@@ -9,7 +9,7 @@ save := kit.Button("Save", saveOrder).Icon(kit.IconPlus)
 deleteButton := kit.Button("Delete", deleteOrder).Variant(kit.ButtonDanger)
 ```
 
-Variant Accepts ButtonVariant: ButtonPrimary (zero value), ButtonSecondary, ButtonGhost, ButtonDanger, ButtonLink, ButtonText, ButtonSuccess, ButtonWarning, ButtonInfo. Only Variant is used to configure the appearance, and shortcut entries such as Danger are not provided. Size(float32) specifies the height dp, 28 / 32 / 40 is recommended; non-positive numbers and non-finite numbers are ignored. Narrow containers are limited to a single row, respecting the available width.
+Variant accepts ButtonVariant: ButtonPrimary (zero value), ButtonSecondary, ButtonGhost, ButtonDanger, ButtonLink, ButtonText, ButtonSuccess, ButtonWarning, ButtonInfo, ButtonGlass. Only Variant is used to configure the appearance, and shortcut entries such as Danger are not provided. `ButtonGlass` draws a capsule Liquid Glass surface that tracks the pointer for its specular rim; call `GlassTint(color.NRGBA)` (or `Selected(true)`, defaulting to `theme.Primary`) for a prominent tinted glass action. Size(float32) specifies the height dp, 28 / 32 / 40 is recommended; non-positive numbers and non-finite numbers are ignored. Narrow containers are limited to a single row, respecting the available width.
 
 Outline(true) is a compatibility name for the borderless tinted style: the background is transparent, the text uses the variant color, hover uses `Subtle`, and active uses `SubtleHover`. Compact(true) reduces horizontal padding while retaining height. Link has no horizontal padding by default, and Text retains padding. Buttons with only icons and no copy are square, and use Name to set the accessible name.
 
@@ -17,7 +17,9 @@ Content(el.View) replaces the visible text and icon, and returns it by passing n
 
 Appearance(func(ButtonAppearance) ButtonAppearance) modifies the current variant coloring every Render, including normal, hover, pressed, and keyboard-focus colors. `ButtonAppearance.Border` is deprecated and ignored. Pass nil to restore the theme color; custom color matching does not use PrimaryGradient. Success, warning, and information variants choose black or white text according to the background color. Disabled buttons remain borderless and use the theme disabled colors.
 
-Icon(IconName) configures the front icon. Loading(bool) sets the loading state, SetLoading can be updated in the callback. Reuse the spinner's animation when loading: replace the icon when there is an icon, retain the measured size of the copy when there is no icon and draw the spinner centered on it, so the button size remains unchanged before and after switching. Shows a static progress ring when the Reduce Animation setting is on.
+Icon(IconName) configures the front icon. Loading(bool) sets the loading state, SetLoading can be updated in the callback. While loading, the button locks its resting width so it does not collapse, reusing the spinner's animation (replacing the icon when present, or centering the spinner over the retained label size). Shows a static progress ring when the Reduce Animation setting is on.
+
+`TabStop(bool)` and `TabIndex(int)` control whether the button participates in sequential Tab navigation and its sort order (default 0).
 
 SetText updates the copy, SetDisabled updates the disabled state, neither triggers a click callback. Background updates must be placed in core.Update. Maintain focus and tab order when loading, ignore only activations; do not show hover, press appearance, use default cursor. When disabled, it does not participate in Tab navigation; the Disabled of the parent element also limits button interaction, and is processed as disabled when disabled and loaded at the same time. Ghost, Link, Text, and Outline maintain a transparent background when disabled.
 

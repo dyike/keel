@@ -8,7 +8,7 @@ Run the GPU backdrop-refracting Liquid Glass gallery:
 go run ./examples/liquid-glass
 ```
 
-This example showcases Keel's Metal GPU Liquid Glass surfaces across six pages:
+This example showcases Keel's GPU backdrop-refracting Liquid Glass surfaces (Metal on macOS/iOS, OpenGL ES and Vulkan on Linux/Android/Windows) across six pages:
 
 - **Overview**: Summary cards with quick navigation to every effect.
 - **Over a page**: A floating Liquid Glass toolbar refracting colorful scrolling sections underneath.

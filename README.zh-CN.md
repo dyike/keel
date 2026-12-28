@@ -27,7 +27,7 @@ go test -race ./...
 
 这些示例默认使用英文；传入 `-lang zh-CN` 可切换为中文。
 
-需要 Go 1.26+；macOS 上需要 Xcode Command Line Tools，Linux 上需要 Wayland/X11 的开发包（`keel doctor` 会检查）。在线文档和组件库：https://keel.dyike.com
+需要 Go 1.26+。macOS、Windows 和 Linux 桌面端均默认使用 purego（零 cgo），普通构建无需 C 编译器或 Wayland/X11 开发头文件（Linux 运行时仍需 Wayland/X11、xkbcommon 与 GPU 动态库；macOS 使用 `keel build` 打包需要 `iconutil` 和 `codesign`）。`keel doctor` 可检查环境。在线文档和组件库：https://keel.dyike.com
 
 ## 文档
 

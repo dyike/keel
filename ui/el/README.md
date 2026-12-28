@@ -9,7 +9,8 @@ GPUI-style elements and views: Views are ordinary structs, and each frame `Rende
 
 | File | Responsibility |
 | --- | --- |
-| `element.go` | All chain methods of `Element`, `Node`, `Styled[T]`, `Div`, `Text`, `Widget`, `Map`; `Decorate` package drawing, `VisitWidgets` reads the component coordinates after layout |
+| `element.go` | All chain methods of `Element`, `Node`, `Styled[T]`, `Div`, `Text` (including `.Selectable()`), `Widget`, `Map`; `Decorate` package drawing, `VisitWidgets` reads the component coordinates after layout |
+| `glass.go` | Control-level Liquid Glass surfaces (`Glass`, `GlassTint`, `GlassSpecular`, `GlassClarity`), GPU `BackdropBlur` / `BackdropBlurMask`, and `ScrollEdge` |
 | `arena.go` | Per-root node chunks, reusable node buffers, independent pointer handles and build-generation checks; Cache and standalone elements keep persistent storage |
 | `reload.go` | `core.ReloadState`: scroll offsets and input text across `keel run` reloads, matched by tree position, role and name; passwords are never saved |
 | `time.go` | Frame times, declarative timers, explicit keys and reduced animations |

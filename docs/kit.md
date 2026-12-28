@@ -151,7 +151,9 @@ Code highlighting and network images are introduced on demand:
 
 | Function | Import | When not imported |
 | --- | --- | --- |
-| Code highlighting: CodeEditor, TextView, Markdown code blocks | `_ "github.com/dyike/keel/ui/highlight"` | Display plain text |
+| Code highlighting (all languages): CodeEditor, TextView, Markdown code blocks | `_ "github.com/dyike/keel/ui/highlight"` | Display plain text |
+| Code highlighting (16 common languages, ~3–4 MB smaller) | `_ "github.com/dyike/keel/ui/highlight/common"` | Unlisted languages display plain text |
+| Code highlighting (Go, templates and plain text only) | `_ "github.com/dyike/keel/ui/highlight/golang"` | Non-Go languages display plain text |
 | Network pictures: http(s) addresses for Image, Avatar, Attachment, Markdown | `_ "github.com/dyike/keel/ui/netimage"` | Local files and data URLs as usual, the network address returns `core.ErrNoImageFetcher` |
 
-Both items add approximately 4 MB each. `keel build` removes debugging information by default, and the application using only kit is about 10 MB.
+Full `ui/highlight` and `ui/netimage` add roughly 4 MB each; use `ui/highlight/common` or `ui/highlight/golang` when you only need a smaller language set. Release `keel build` strips debug info, enables `-tags noautomation` (~600 KB smaller), and desktop (macOS/Windows) builds embed only Go Regular unless `-tags embedgofonts` is passed.

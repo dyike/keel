@@ -31,6 +31,7 @@ window.Main()
 | `OnClose` | 窗口销毁后调用，在锁内运行，可以直接改组件 |
 | `KeepState` | 指向应用状态的指针，在 `keel run` 重载后保留：导出字段在重载前编码为 JSON，由 `Open` 在重载后整体解码。`keel run` 之外不使用；见[快速开始 · 运行](getting-started.zh-CN.md#运行) |
 | `Frameless` | 隐藏系统标题栏，内容从窗口最上沿开始，由应用自己画标题栏，通常用 [kit.TitleBar](kit/title_bar.zh-CN.md)。不设时，Linux 上合成器不画标题栏（WSLg、GNOME Wayland）的情况下由 keel 画一个跟随主题和字体的标题栏 |
+| `EdgeToEdge` | 移动端（iOS/Android）让 `Content` 铺满整个物理帧缓冲（延伸到状态栏与底部指示条后方），不再按安全区裁切布局；通过 `Window.SafeInsets()` 读取安全区边距。软键盘遮挡高度仍会从可用高度中扣除 |
 | `TopMost` | 让启动器或工具窗口位于普通窗口上方。置顶不会激活应用；响应全局快捷键显示常驻窗口时，还需调用 `Raise()`。 |
 
 `window.Open` 可以在 `window.Main()` 之前调用，也可以在任何回调里调用，用来运行时开新窗口。
@@ -62,9 +63,9 @@ window.Main()
 
 `GlassRegular`、`GlassClear` 在 macOS 26+ 使用 `NSGlassEffectView`，构建需要 macOS 26+ SDK；旧系统或旧 SDK 自动使用 `NSVisualEffectView`。`GlassFrosted` 始终使用传统毛玻璃。`CornerRadius` 单位为 dp，零保留系统玻璃默认曲率；无效样式、负数或非有限圆角会触发 panic。
 
-AppKit 材质层位于原生窗口根部，负责采样窗口背后的画面。Gio 在内部的透明 Metal 层绘制文字和布局，并继续处理输入。线性半浮点表面保留半透明颜色和暗部精度。`GlassSupported()` 查询当前构建的原生背景能力，`LiquidGlassSupported()` 查询 Liquid Glass 能力。Windows、Linux、浏览器、iOS 和 `-tags=nometal` 构建保留实色主题背景。未配置 `Glass` 的窗口使用原有渲染路径。
+AppKit 材质层位于原生窗口根部，负责采样窗口背后的画面。Gio 在内部的透明 Metal 层绘制文字和布局，并继续处理输入。线性半浮点表面保留半透明颜色和暗部精度。iOS 也支持 `Options.Glass`（iOS 26+ 使用 `UIGlassEffect`，旧版本使用 `UIVisualEffectView` 系统材质）。`GlassSupported()` 查询当前构建的原生背景能力，`LiquidGlassSupported()` 查询 Liquid Glass 能力。Windows、Linux、浏览器和 `-tags=nometal` 构建保留实色主题背景。未配置 `Glass` 的窗口使用原有渲染路径。
 
-材质随原生外观和系统辅助功能设置变化，窗口失去焦点后仍保持启用；应用仍需为 Go 内容选择合适的调色板。此接口覆盖整个客户区，不提供单个 Go 控件的折射或玻璃融合动画。`Screenshot` 和自动化离屏图无法包含原生合成效果，应在真实窗口验证。
+材质随原生外观和系统辅助功能设置变化，窗口失去焦点后仍保持启用；应用仍需为 Go 内容选择合适的调色板。此窗口选项覆盖整个客户区；要在视图内为单个控件绘制 Liquid Glass 折射表面或 GPU 背景模糊，见[元素与视图 · Liquid Glass 与背景模糊](el.zh-CN.md#liquid-glass-与背景模糊)。`Screenshot` 和自动化离屏图无法包含原生合成效果，应在真实窗口验证。
 
 ```sh
 go run ./examples/glass -backdrop
@@ -112,6 +113,7 @@ window.SetIdleMemoryReclaim(false)
 | `ToggleMaximize()` | 最大化（macOS 上是缩放），已最大化时还原 |
 | `Maximized()` | 当前是否最大化，在 UI 代码里读取 |
 | `Frameless()` | 是否无边框窗口 |
+| `SafeInsets()` | 最近一帧的平台安全区边距（`Top`、`Bottom`、`Left`、`Right`，单位 dp），配合 `Options.EdgeToEdge` 使用 |
 | `Closed() bool` | 窗口是否已销毁。在回调或 `core.Update` 里调用 |
 
 `Close`、`Raise` 和 `Activate` 是异步的：调用立即返回，动作在当前回调结束后才执行。所以 `w.Close()` 之后马上读 `w.Closed()`，得到的仍是 `false`。它们这样设计是为了避免死锁，原因见[架构 · 不能在锁内等待主线程](architecture.zh-CN.md#不能在锁内等待主线程)。
@@ -195,7 +197,7 @@ _ = menu.UpdateItem("new-tab", func(item *window.MenuItem) {
 
 标准编辑动作保留编辑器焦点，Keel 的输入框、文本域和富文本输入会自动处理复制、剪切、粘贴、全选、撤销和重做；密码框、只读框继续遵守原有编辑限制。自定义编辑器在 `Layout` 中调用 `core.NextEditAction(gtx, focusTag)`，按自身语义处理动作；例如终端处理复制、粘贴和全选，撤销不应发送 shell 控制字符。设置 `OnSelect` 仍可完全覆盖标准动作。菜单快捷键不能替代全局快捷键。
 
-`SystemAppearance()` 返回系统的浅色/深色偏好：macOS 读取系统偏好，Windows 读取用户主题，Linux 异步读取桌面门户并缓存，未获取到时返回浅色。`SetNativeAppearance(window.AppearanceDark)` 设置原生窗口和菜单外观，`AppearanceSystem` 恢复跟随系统；它不会替换应用自己的 Go 调色板。`NativeAppearanceSupported()` 可查询原生外观设置能力，目前仅 macOS 支持；其他平台保留原生外观。应用仍可自由调用 `theme.Apply` 使用自定义主题。
+`SystemAppearance()` 返回系统的浅色/深色偏好：macOS、iOS 和 Windows 读取系统偏好，Linux 异步读取桌面门户并缓存，未获取到时返回浅色。`SetNativeAppearance(window.AppearanceDark)` 设置原生窗口和菜单外观（iOS 上同时更新状态栏样式），`AppearanceSystem` 恢复跟随系统；它不会替换应用自己的 Go 调色板。`NativeAppearanceSupported()` 可查询原生外观设置能力，macOS 与 iOS 均支持；其他平台保留原生外观。应用仍可自由调用 `theme.Apply` 使用自定义主题。
 
 原生测试桥只在 `-tags=keelnativeqa` 下编译，供开发测试调用菜单、输入法和图标校验；正常构建不包含这些测试接口。
 
@@ -266,3 +268,30 @@ window.MainWithOptions(window.MainOptions{
 ```
 
 通过 `window.Quit()` 显式退出，可以在 UI 回调、后台 goroutine 或没有窗口时调用。它依次执行仍打开窗口的 `OnClose` 和应用 `OnQuit`，各执行一次并持有 frame lock，然后退出进程；`Main` 不返回，普通 defer 不会执行。回调中不要等待下一次 `core.Update` 或同步等待主线程。关闭后的窗口仍不能重新显示，需要重新 `window.Open`；将业务状态保存在窗口之外。`OnClose` 是销毁后的通知，不能拦截关闭。参见 `examples/tray`。
+
+## 原生文件对话框
+
+`window.ChooseFiles(options, done)` 零 cgo 异步打开系统原生文件或目录选择框，并在后台 goroutine 中调用一次 `done`。可以在 UI 回调（持有帧锁）中直接调用；在 `done` 里修改界面状态时需包进 `core.Update`。
+
+```go
+window.ChooseFiles(window.FileDialogOptions{
+    Title:    "选择图片",
+    Multiple: true,
+    Filters: []window.FileDialogFilter{
+        {Name: "图片", Extensions: []string{"png", "jpg", "webp"}},
+    },
+}, func(res window.FileDialogResult) {
+    if res.Err != nil || len(res.Paths) == 0 {
+        return // 出错或用户取消（Paths 为空且 Err 为 nil）
+    }
+    core.Update(func() { openFiles(res.Paths) })
+})
+```
+
+`FileDialogOptions` 支持 `Title`、`Directory`（选目录）、`Multiple`（多选）、`DefaultDirectory` 和 `Filters`（扩展名可带或不带前导点号）。后端：macOS 使用 purego 调 AppKit `NSOpenPanel`，Linux 首选 XDG Desktop Portal 并回退 `zenity`/`kdialog`，Windows 调用 COM `IFileOpenDialog`。不支持的平台会在 `FileDialogResult.Err` 返回 `window.ErrFileDialogUnsupported`。
+
+## 触觉反馈
+
+`window.TriggerHaptic(style)` 在支持的平台上触发一次短促的原生触觉反馈（`HapticLight`、`HapticMedium`、`HapticHeavy`、`HapticSelection`）；可通过 `window.HapticSupported()` 查询是否可用。
+
+macOS 通过 purego 调用 `NSHapticFeedbackManager`，iOS 通过 purego 调用 UIKit 冲击/选择反馈生成器（均零 cgo）。在不支持的平台和无头测试中为空操作。
