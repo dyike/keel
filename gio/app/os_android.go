@@ -1150,7 +1150,7 @@ func Java_org_gioui_GioView_imeToUTF16(env *C.JNIEnv, class C.jclass, handle C.j
 
 func (w *window) EditorStateChanged(old, new editorState) {
 	runInJVM(javaVM(), func(env *C.JNIEnv) {
-		if old.Snippet != new.Snippet {
+		if androidRestartInput(old, new) {
 			callVoidMethod(env, w.view, gioView.restartInput)
 			return
 		}

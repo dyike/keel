@@ -102,12 +102,34 @@ var (
 	selCurrentMode                     = sel("currentMode")
 	selAddToRunLoopForMode             = sel("addToRunLoop:forMode:")
 	selInvalidate                      = sel("invalidate")
+	selMarkedTextRange                 = sel("markedTextRange")
+	selHasText                         = sel("hasText")
+	selText                            = sel("text")
+	selSetText                         = sel("setText:")
+	selUnmarkText                      = sel("unmarkText")
+	selDeleteBackward                  = sel("deleteBackward")
+	selSetDelegate                     = sel("setDelegate:")
+	selSetAlpha                        = sel("setAlpha:")
+	selRemoveFromSuperview             = sel("removeFromSuperview")
+	selSetAccessibilityElementsHidden  = sel("setAccessibilityElementsHidden:")
+	selSetAutocorrectionType           = sel("setAutocorrectionType:")
+	selSetAutocapitalizationType       = sel("setAutocapitalizationType:")
+	selSetSmartQuotesType              = sel("setSmartQuotesType:")
+	selSetSmartDashesType              = sel("setSmartDashesType:")
+)
+
+const (
+	uiTextAutocorrectionTypeNo   = 1
+	uiTextAutocapitalizationNone = 0
+	uiTextSmartQuotesTypeNo      = 1
+	uiTextSmartDashesTypeNo      = 1
 )
 
 var (
 	classGioAppDelegate    uintptr
 	classGioViewController uintptr
 	classGioView           uintptr
+	classGioKeyboardView   uintptr
 
 	classUIView        uintptr
 	classUIWindow      uintptr
@@ -170,6 +192,55 @@ func windowOf(view uintptr) *window {
 	w := iosViews.m[view]
 	iosViews.Unlock()
 	return w
+}
+
+var iosKeyboardKey byte
+
+func iosKeyboardAssocKey() uintptr {
+	return uintptr(unsafe.Pointer(&iosKeyboardKey))
+}
+
+var iosKeyboardEditors struct {
+	sync.Mutex
+	m map[uintptr]uintptr
+}
+
+func setIOSKeyboardEditor(input, editor uintptr) {
+	iosKeyboardEditors.Lock()
+	if iosKeyboardEditors.m == nil {
+		iosKeyboardEditors.m = make(map[uintptr]uintptr)
+	}
+	iosKeyboardEditors.m[input] = editor
+	iosKeyboardEditors.Unlock()
+}
+
+func getIOSKeyboardEditor(input uintptr) uintptr {
+	if input == 0 {
+		return 0
+	}
+	iosKeyboardEditors.Lock()
+	editor := iosKeyboardEditors.m[input]
+	iosKeyboardEditors.Unlock()
+	return editor
+}
+
+func deleteIOSKeyboardEditor(input uintptr) {
+	if input == 0 {
+		return
+	}
+	iosKeyboardEditors.Lock()
+	delete(iosKeyboardEditors.m, input)
+	iosKeyboardEditors.Unlock()
+}
+
+func isViewOrKeyboardFirstResponder(view uintptr) bool {
+	if send(view, selIsFirstResponder)&0xff != 0 {
+		return true
+	}
+	if input := associated(view, iosKeyboardAssocKey()); input != 0 {
+		return send(input, selIsFirstResponder)&0xff != 0
+	}
+	return false
 }
 
 var iosControllers struct {
@@ -313,6 +384,13 @@ func registerIOSClasses() {
 			viewProtocols = append(viewProtocols, p)
 		}
 		classGioView, err = registerClass("GioView", "UIView", viewProtocols, iosViewMethods())
+	}
+	if err == nil {
+		var kbProtocols []*objc.Protocol
+		if p := objc.GetProtocol("UITextViewDelegate"); p != nil {
+			kbProtocols = append(kbProtocols, p)
+		}
+		classGioKeyboardView, err = registerClass("GioKeyboardView", "UITextView", kbProtocols, iosKeyboardViewMethods())
 	}
 	if err != nil {
 		panic(err)
@@ -573,14 +651,14 @@ func iosViewMethods() []objc.MethodDef {
 			}
 		}},
 		{Cmd: objc.SEL(selOnWindowDidBecomeKey), Fn: func(self objc.ID, _ objc.SEL, _ uintptr) {
-			if send(uintptr(self), selIsFirstResponder)&0xff != 0 {
+			if isViewOrKeyboardFirstResponder(uintptr(self)) {
 				if w := windowOf(uintptr(self)); w != nil {
 					w.onFocus(true)
 				}
 			}
 		}},
 		{Cmd: objc.SEL(selOnWindowDidResignKey), Fn: func(self objc.ID, _ objc.SEL, _ uintptr) {
-			if send(uintptr(self), selIsFirstResponder)&0xff != 0 {
+			if isViewOrKeyboardFirstResponder(uintptr(self)) {
 				if w := windowOf(uintptr(self)); w != nil {
 					w.onFocus(false)
 				}
@@ -648,9 +726,61 @@ func iosViewMethods() []objc.MethodDef {
 			return iosKeyCommands
 		}},
 		{Cmd: objc.SEL(selDealloc), Fn: func(self objc.ID, _ objc.SEL) {
+			if input := associated(uintptr(self), iosKeyboardAssocKey()); input != 0 {
+				deleteIOSKeyboardEditor(input)
+				send(input, selSetDelegate, 0)
+			}
 			send(send(classNSNotificationCenter, selDefaultCenter), selRemoveObserver, uintptr(self))
 			deleteIOSView(uintptr(self))
 			sendSuper(uintptr(self), classGioView, selDealloc)
+		}},
+	}
+}
+
+func flushIOSKeyboardCommit(view uintptr) {
+	hasMarked := send(view, selMarkedTextRange) != 0
+	hasText := send(view, selHasText)&0xff != 0
+	if !iosKeyboardShouldFlush(hasMarked, hasText) {
+		return
+	}
+	commit := nsstringToString(send(view, selText))
+	empty := stringToNSString("")
+	send(view, selSetText, empty)
+	releaseObject(empty)
+	if commit == "" {
+		return
+	}
+	if w := windowOf(getIOSKeyboardEditor(view)); w != nil {
+		w.onText(commit)
+	}
+}
+
+// iosKeyboardViewMethods backs GioKeyboardView (a hidden UITextView). UIKit
+// owns the marked composing text while Gio owns the document, selection, and
+// undo stack; only committed text and empty-buffer backspaces cross to Gio.
+func iosKeyboardViewMethods() []objc.MethodDef {
+	return []objc.MethodDef{
+		{Cmd: objc.RegisterName("textViewDidChange:"), Fn: func(self objc.ID, _ objc.SEL, _ uintptr) {
+			flushIOSKeyboardCommit(uintptr(self))
+		}},
+		{Cmd: objc.SEL(selUnmarkText), Fn: func(self objc.ID, _ objc.SEL) {
+			sendSuper(uintptr(self), classGioKeyboardView, selUnmarkText)
+			flushIOSKeyboardCommit(uintptr(self))
+		}},
+		{Cmd: objc.SEL(selDeleteBackward), Fn: func(self objc.ID, _ objc.SEL) {
+			hasMarked := send(uintptr(self), selMarkedTextRange) != 0
+			hasText := send(uintptr(self), selHasText)&0xff != 0
+			if iosKeyboardForwardDelete(hasMarked, hasText) {
+				if w := windowOf(getIOSKeyboardEditor(uintptr(self))); w != nil {
+					w.onKeyCommand(key.NameDeleteBackward)
+				}
+				return
+			}
+			sendSuper(uintptr(self), classGioKeyboardView, selDeleteBackward)
+		}},
+		{Cmd: objc.SEL(selDealloc), Fn: func(self objc.ID, _ objc.SEL) {
+			deleteIOSKeyboardEditor(uintptr(self))
+			sendSuper(uintptr(self), classGioKeyboardView, selDealloc)
 		}},
 	}
 }
@@ -682,11 +812,41 @@ func viewDrawParams(view uintptr) iosDrawParams {
 }
 
 func showTextInput(view uintptr) {
-	withPool(func() { send(view, selBecomeFirstResponder) })
+	withPool(func() {
+		input := associated(view, iosKeyboardAssocKey())
+		if input == 0 {
+			input = msgInitRect(send(classGioKeyboardView, selAlloc), selInitWithFrame, nsRect{Size: nsPoint{X: 1, Y: 1}})
+			setIOSKeyboardEditor(input, view)
+			send(input, selSetDelegate, input)
+			msgSetF64(input, selSetAlpha, 0.01)
+			send(input, selSetAccessibilityElementsHidden, 1)
+			send(input, selSetAutocorrectionType, uiTextAutocorrectionTypeNo)
+			send(input, selSetAutocapitalizationType, uiTextAutocapitalizationNone)
+			send(input, selSetSmartQuotesType, uiTextSmartQuotesTypeNo)
+			send(input, selSetSmartDashesType, uiTextSmartDashesTypeNo)
+			send(view, selAddSubview, input)
+			setAssociated(view, iosKeyboardAssocKey(), input, objcAssociationRetainNonatomic)
+			releaseObject(input)
+		}
+		if send(input, selBecomeFirstResponder)&0xff == 0 {
+			send(view, selBecomeFirstResponder)
+		}
+	})
 }
 
 func hideTextInput(view uintptr) {
-	withPool(func() { send(view, selResignFirstResponder) })
+	withPool(func() {
+		if send(view, selIsFirstResponder)&0xff != 0 {
+			send(view, selResignFirstResponder)
+		}
+		if input := associated(view, iosKeyboardAssocKey()); input != 0 {
+			deleteIOSKeyboardEditor(input)
+			send(input, selSetDelegate, 0)
+			send(input, selResignFirstResponder)
+			send(input, selRemoveFromSuperview)
+			setAssociated(view, iosKeyboardAssocKey(), 0, objcAssociationRetainNonatomic)
+		}
+	})
 }
 
 func readClipboard() string {

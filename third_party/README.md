@@ -44,6 +44,16 @@ the prefixes above (see [docs/single-module.md](../docs/single-module.md)).
 
 ## Patches
 
+- `gio/app` (Android, iOS): keep Android's IME input connection alive when a
+  held backspace delivers `DEL` key events instead of `deleteSurroundingText`
+  (`androidRestartInput` in `gio/app/ime.go`, used by `os_android.go` and
+  tested in `gio/app/android_delete_test.go`); and back iOS text input with a
+  purego `GioKeyboardView` (`UITextView` / `UITextViewDelegate`) in
+  `gio/app/os_ios_purego.go` so UIKit owns marked CJK/IME composition and
+  forwards only committed text and empty-buffer backspaces to Gio (transition
+  logic in `gio/app/keyboard_ios_ime.go`, tested in
+  `gio/app/keyboard_ios_ime_test.go`).
+
 - `gio/app` (iOS): observe `UIKeyboardDidShowNotification` and
   `UIKeyboardDidChangeFrameNotification` alongside will-show/will-change,
   convert the keyboard end frame into the controller root view's coordinates,

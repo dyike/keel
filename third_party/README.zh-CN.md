@@ -28,6 +28,15 @@ Keel 自带它绘制界面所用的库的副本，这样可以直接修复和优
 
 ## 补丁
 
+- `gio/app`（Android、iOS）：当 Android 软键盘长按退格发送 `DEL` 按键事件而非
+  `deleteSurroundingText` 时，不再对纯退格删除重启输入法连接（`gio/app/ime.go`
+  中的 `androidRestartInput`，供 `os_android.go` 调用，测试见
+  `gio/app/android_delete_test.go`）；同时在 `gio/app/os_ios_purego.go` 中通过
+  purego 注册隐藏的 `GioKeyboardView`（`UITextView` / `UITextViewDelegate`）
+  承接 iOS 中文等输入法组字，仅在取消标记提交文本以及缓冲区为空的退格时转发给
+  Gio，保持零 cgo（状态判断逻辑见 `gio/app/keyboard_ios_ime.go`，测试见
+  `gio/app/keyboard_ios_ime_test.go`）。
+
 - `gio/app`（iOS）：除 will-show/will-change 外同时监听
   `UIKeyboardDidShowNotification` 与 `UIKeyboardDidChangeFrameNotification`，
   将键盘结束区域转换到控制器根视图坐标系后按实际底部重叠量裁剪高度

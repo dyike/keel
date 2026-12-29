@@ -449,3 +449,21 @@ func prepareSurroundingText(e *callbacks) (textInputSnapshot, surroundingStatus)
 	}
 	return snapshot, status
 }
+
+// Android keyboards can send DEL key events instead of deleteSurroundingText.
+// The widget then edits the text before the IME mirror knows about it. Restarting
+// the input connection on that edit ends the keyboard's held-key gesture.
+func androidRestartInput(old, next editorState) bool {
+	if old.Snippet == next.Snippet {
+		return false
+	}
+	before, after := normRange(old.Selection.Range), next.Selection.Range
+	if after.Start != after.End || after.Start > before.Start || after.Start >= before.End ||
+		after.Start < old.Snippet.Start || before.End > old.Snippet.End {
+		return true
+	}
+	// Compare against the actual removed range, including multi-rune graphemes
+	// and multiple key events delivered in one frame.
+	old.Replace(key.Range{Start: after.Start, End: before.End}, "")
+	return old.Snippet != next.Snippet
+}
