@@ -18,18 +18,20 @@ import (
 	"github.com/dyike/keel/ui/theme"
 )
 
-const textTouchHoldDelay = 350 * time.Millisecond
+const textTouchHoldDelay = 500 * time.Millisecond
 
 type textTouchState struct {
 	holdTag    uint8
 	focusTag   uint8
 	lastOrigin image.Point
 
-	pressing  bool
-	pressID   pointer.ID
-	pressPos  f32.Point
-	lastPos   f32.Point
-	pressTime time.Time
+	pressing    bool
+	pressID     pointer.ID
+	pressPos    f32.Point
+	pressRoot   f32.Point
+	pressOrigin image.Point
+	lastPos     f32.Point
+	pressTime   time.Time
 
 	active      bool
 	text        string
@@ -132,7 +134,7 @@ func (e *engine) updateSelectableTouch(n *Node, st *elemState, g core.C, size im
 	runes := []rune(n.text)
 	totalRunes := len(runes)
 	handleRadius := float32(g.Dp(8.5))
-	slop := float32(g.Dp(10))
+	slop := float32(g.Dp(8))
 	slop2 := slop * slop
 
 	claimedFocus := false
@@ -188,6 +190,18 @@ func (e *engine) updateSelectableTouch(n *Node, st *elemState, g core.C, size im
 		}
 		switch ev := ev.(type) {
 		case pointer.Event:
+			if ev.Kind == pointer.Cancel {
+				// Gio emits Cancel with Source==0 and PointerID==0 whenever a
+				// scroll container grabs the touch; cancel unconditionally so a
+				// swipe/scroll never fires a delayed long-press after release.
+				tt.pressing = false
+				if tt.drag == 3 {
+					tt.drag = 0
+					tt.lastScroll = time.Time{}
+					tt.scrollCarry = 0
+				}
+				continue
+			}
 			if ev.Source != pointer.Touch {
 				continue
 			}
@@ -195,9 +209,15 @@ func (e *engine) updateSelectableTouch(n *Node, st *elemState, g core.C, size im
 			localPt := f32.Pt(rootPt.X-float32(rootOrigin.X), rootPt.Y-float32(rootOrigin.Y))
 			switch ev.Kind {
 			case pointer.Press:
+				if tt.pressing && ev.PointerID != tt.pressID {
+					tt.pressing = false
+					continue
+				}
 				tt.pressing = true
 				tt.pressID = ev.PointerID
 				tt.pressPos = localPt
+				tt.pressRoot = rootPt
+				tt.pressOrigin = rootOrigin
 				tt.lastPos = localPt
 				tt.pressTime = g.Now
 				g.Execute(op.InvalidateCmd{At: g.Now.Add(textTouchHoldDelay)})
@@ -210,11 +230,11 @@ func (e *engine) updateSelectableTouch(n *Node, st *elemState, g core.C, size im
 				}
 				if tt.pressing && ev.PointerID == tt.pressID {
 					tt.lastPos = localPt
-					if dist2Touch(localPt, tt.pressPos) > slop2 {
+					if dist2Touch(rootPt, tt.pressRoot) > slop2 {
 						tt.pressing = false
 					}
 				}
-			case pointer.Release, pointer.Cancel:
+			case pointer.Release:
 				if ev.PointerID == tt.pressID {
 					tt.pressing = false
 				}
@@ -231,6 +251,13 @@ func (e *engine) updateSelectableTouch(n *Node, st *elemState, g core.C, size im
 		}
 	}
 
+	if tt.pressing {
+		drift := g.Dp(3)
+		od := rootOrigin.Sub(tt.pressOrigin)
+		if od.X < -drift || od.X > drift || od.Y < -drift || od.Y > drift {
+			tt.pressing = false
+		}
+	}
 	if tt.pressing {
 		due := tt.pressTime.Add(textTouchHoldDelay)
 		if !g.Now.Before(due) {

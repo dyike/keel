@@ -191,3 +191,67 @@ func TestTouchPreviewSanitizesControlChars(t *testing.T) {
 		t.Fatalf("expected selBefore=2 selAfter=2, got %d %d", selB, selA)
 	}
 }
+
+func TestTextSelectableTouchCancelAndScrollDoNotTrigger(t *testing.T) {
+	// 1. Gio emits pointer.Cancel with Source==0 and PointerID==0 when a scroll
+	// container grabs a touch. Advancing past the hold delay must NOT trigger
+	// delayed selection after the touch was cancelled.
+	h := newTouchTestHarness(ViewFunc(func(*Context) Element {
+		return Div().Pt(80).Px(16).Child(
+			Text("Hello Keel touch selection").ID("seltext").Selectable(),
+		)
+	}))
+	var st *elemState
+	for _, s := range h.root.store.states {
+		if s.id == "seltext" {
+			st = s
+			break
+		}
+	}
+	if st == nil {
+		t.Fatal("expected elemState")
+	}
+
+	pt := f32.Pt(40, 88)
+	h.router.Queue(pointer.Event{Kind: pointer.Press, Source: pointer.Touch, PointerID: 5, Position: pt})
+	h.frame()
+	h.router.Queue(pointer.Event{Kind: pointer.Cancel})
+	h.frame()
+	h.advance(textTouchHoldDelay + 100*time.Millisecond)
+	if st.textTouch != nil && st.textTouch.active {
+		t.Fatalf("pointer.Cancel still triggered delayed touch selection: %q", st.textTouch.selectedText())
+	}
+
+	// 2. Slowly scrolling a container that moves the text with the finger must
+	// not trigger long-press selection even when held longer than hold delay.
+	scrollH := newTouchTestHarness(ViewFunc(func(*Context) Element {
+		return Div().ID("sc").ScrollY().H(Dp(120)).Child(
+			Div().Py(20).Px(16).Gap(16).Child(
+				Text("Scrollable selectable text line one").ID("scsel").Selectable(),
+				Div().H(Dp(400)),
+			),
+		)
+	}))
+	var scSt *elemState
+	for _, s := range scrollH.root.store.states {
+		if s.id == "scsel" {
+			scSt = s
+			break
+		}
+	}
+	if scSt == nil {
+		t.Fatal("expected scsel elemState")
+	}
+	scrollH.router.Queue(pointer.Event{Kind: pointer.Press, Source: pointer.Touch, PointerID: 6, Position: f32.Pt(40, 28)})
+	scrollH.frame()
+	for i := 1; i <= 6; i++ {
+		scrollH.now = scrollH.now.Add(100 * time.Millisecond)
+		scrollH.router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Touch, PointerID: 6, Position: f32.Pt(40, 28-float32(i*4))})
+		scrollH.frame()
+	}
+	scrollH.router.Queue(pointer.Event{Kind: pointer.Release, Source: pointer.Touch, PointerID: 6, Position: f32.Pt(40, 4)})
+	scrollH.frame()
+	if scSt.textTouch != nil && scSt.textTouch.active {
+		t.Fatalf("slow scroll accidentally triggered touch selection: %q", scSt.textTouch.selectedText())
+	}
+}

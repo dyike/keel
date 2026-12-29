@@ -22,11 +22,12 @@ import (
 	"golang.org/x/image/math/fixed"
 )
 
-const inputTouchHoldDelay = 300 * time.Millisecond
+const inputTouchHoldDelay = 450 * time.Millisecond
 
 type inputTouchState struct {
 	tag          uint8
 	lastOrigin   image.Point
+	pressOrigin  image.Point
 	pressing     bool
 	held         bool
 	scrubbed     bool
@@ -348,9 +349,9 @@ func (e *engine) paintInputTouch(n *Node, st *elemState, boxSize image.Point, in
 		touch.scrubFingerRoot = rootPt
 	}
 
-	slop := float32(gtx.Dp(10))
+	slop := float32(gtx.Dp(8))
 	slop2 := slop * slop
-	horizStart := float32(gtx.Dp(12))
+	horizStart := float32(gtx.Dp(18))
 
 	for {
 		ev, ok := gtx.Event(pointer.Filter{
@@ -372,6 +373,13 @@ func (e *engine) paintInputTouch(n *Node, st *elemState, boxSize image.Point, in
 				touch.menuOpen = false
 				continue
 			}
+			if touch.pressing && pe.PointerID != touch.ptrID {
+				touch.pressing = false
+				touch.held = false
+				touch.scrubbed = false
+				touch.scrubActive = false
+				continue
+			}
 			keepIME()
 			touch.menuOpen = false
 			touch.pressing = true
@@ -382,6 +390,7 @@ func (e *engine) paintInputTouch(n *Node, st *elemState, boxSize image.Point, in
 			touch.pressLocal = pe.Position
 			touch.lastLocal = pe.Position
 			touch.pressRoot = rootPt
+			touch.pressOrigin = rootOrigin
 			touch.pressTime = gtx.Now
 			touch.wasFocused = focused
 			touch.anchorCaret = selStart
@@ -394,13 +403,13 @@ func (e *engine) paintInputTouch(n *Node, st *elemState, boxSize image.Point, in
 				continue
 			}
 			touch.lastLocal = pe.Position
-			dx := pe.Position.X - touch.pressLocal.X
-			dy := pe.Position.Y - touch.pressLocal.Y
+			dx := rootPt.X - touch.pressRoot.X
+			dy := rootPt.Y - touch.pressRoot.Y
 
 			if !touch.held {
 				if touch.wasFocused && len(curText) > 0 &&
 					float32(math.Abs(float64(dx))) >= horizStart &&
-					math.Abs(float64(dx)) > math.Abs(float64(dy))*1.8 {
+					math.Abs(float64(dx)) > math.Abs(float64(dy))*2.2 {
 					enterHold(pe.Position, rootPt, true)
 					continue
 				}
@@ -449,7 +458,7 @@ func (e *engine) paintInputTouch(n *Node, st *elemState, boxSize image.Point, in
 			}
 
 		case pointer.Cancel:
-			if touch.pressing && (pe.PointerID == touch.ptrID || pe.PointerID == 0) {
+			if touch.pressing {
 				touch.pressing = false
 				touch.held = false
 				touch.scrubbed = false
@@ -458,6 +467,13 @@ func (e *engine) paintInputTouch(n *Node, st *elemState, boxSize image.Point, in
 		}
 	}
 
+	if touch.pressing && !touch.held {
+		drift := gtx.Dp(3)
+		od := rootOrigin.Sub(touch.pressOrigin)
+		if od.X < -drift || od.X > drift || od.Y < -drift || od.Y > drift {
+			touch.pressing = false
+		}
+	}
 	if touch.pressing && !touch.held {
 		due := touch.pressTime.Add(inputTouchHoldDelay)
 		if !gtx.Now.Before(due) {

@@ -14,14 +14,18 @@ import (
 	"github.com/dyike/keel/ui/theme"
 )
 
-const mdTouchHoldDelay = 350 * time.Millisecond
+const mdTouchHoldDelay = 500 * time.Millisecond
 
 type mdTouchState struct {
-	pressing  bool
-	pressID   pointer.ID
-	pressPt   image.Point
-	lastPt    image.Point
-	pressTime time.Time
+	pressing     bool
+	pressID      pointer.ID
+	pressPt      image.Point
+	pressRoot    image.Point
+	pressOrigin  image.Point
+	pressPartIdx int
+	pressPartY   int
+	lastPt       image.Point
+	pressTime    time.Time
 
 	active      bool
 	drag        int // 0=none, 1=start handle, 2=end handle, 3=long-press sweep
@@ -34,6 +38,18 @@ func (s *documentSelection) ensureTouch() *mdTouchState {
 		s.touch = new(mdTouchState)
 	}
 	return s.touch
+}
+
+func (s *documentSelection) cancelTouch() {
+	if s.touch == nil {
+		return
+	}
+	s.touch.pressing = false
+	if s.touch.drag == 3 {
+		s.touch.drag = 0
+		s.lastScroll = time.Time{}
+		s.scrollCarry = 0
+	}
 }
 
 func (s *documentSelection) clearTouch() {
@@ -83,38 +99,62 @@ func (s *documentSelection) caretPoint(idx int) (x, yTop, yBot float32, ok bool)
 
 func (s *documentSelection) handleTouchPointer(gtx core.C, e pointer.Event, pt image.Point) (claimedFocus bool) {
 	t := s.ensureTouch()
-	slop := gtx.Dp(10)
+	slop := gtx.Dp(8)
 	slop2 := slop * slop
+	rootPt := pt.Add(s.origin)
 
 	switch e.Kind {
 	case pointer.Press:
+		if t.pressing && e.PointerID != t.pressID {
+			// A second finger cancels any pending single-finger long-press.
+			t.pressing = false
+			return false
+		}
 		if !s.contains(pt) {
 			return false
 		}
 		t.pressing = true
 		t.pressID = e.PointerID
 		t.pressPt = pt
+		t.pressRoot = rootPt
+		t.pressOrigin = s.origin
+		t.pressPartIdx = -1
+		for i, p := range s.parts {
+			if pt.In(p.visible) {
+				t.pressPartIdx = i
+				t.pressPartY = p.rect.Min.Y
+				break
+			}
+		}
 		t.lastPt = pt
 		t.pressTime = gtx.Now
 		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(mdTouchHoldDelay)})
 	case pointer.Drag:
 		if t.drag == 3 && e.PointerID == t.dragID {
-			s.pointerRoot = pt.Add(s.origin)
+			s.pointerRoot = rootPt
 			s.applyTouchDrag(gtx, pt)
 			return false
 		}
 		if t.pressing && e.PointerID == t.pressID {
 			t.lastPt = pt
-			d := pt.Sub(t.pressPt)
+			d := rootPt.Sub(t.pressRoot)
 			if d.X*d.X+d.Y*d.Y > slop2 {
 				t.pressing = false
 			}
 		}
-	case pointer.Release, pointer.Cancel:
+	case pointer.Release:
 		if e.PointerID == t.pressID {
 			t.pressing = false
 		}
 		if t.drag == 3 && e.PointerID == t.dragID {
+			t.drag = 0
+			s.dragging = false
+			s.lastScroll = time.Time{}
+			s.scrollCarry = 0
+		}
+	case pointer.Cancel:
+		t.pressing = false
+		if t.drag == 3 {
 			t.drag = 0
 			s.dragging = false
 			s.lastScroll = time.Time{}
@@ -128,6 +168,21 @@ func (s *documentSelection) tickTouchHold(gtx core.C) bool {
 	t := s.touch
 	if t == nil || !t.pressing {
 		return false
+	}
+	// Cancel immediately if an enclosing scroll container moved this document
+	// (for example during a drag scroll or inertial fling).
+	drift := gtx.Dp(3)
+	od := s.origin.Sub(t.pressOrigin)
+	if od.X < -drift || od.X > drift || od.Y < -drift || od.Y > drift {
+		t.pressing = false
+		return false
+	}
+	if t.pressPartIdx >= 0 && t.pressPartIdx < len(s.parts) {
+		dy := s.parts[t.pressPartIdx].rect.Min.Y - t.pressPartY
+		if dy < -drift || dy > drift {
+			t.pressing = false
+			return false
+		}
 	}
 	due := t.pressTime.Add(mdTouchHoldDelay)
 	if gtx.Now.Before(due) {

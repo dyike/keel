@@ -253,3 +253,61 @@ func TestMarkdownTouchDragHandlesAfterRelease(t *testing.T) {
 		t.Fatalf("expected tap outside to clear selection, still have %q", doc.selection.selectedText())
 	}
 }
+
+func TestMarkdownTouchCancelAndScrollDoNotTrigger(t *testing.T) {
+	doc := New("Hello **Keel** markdown selection")
+	root := el.Root(el.ViewFunc(func(cx *el.Context) el.Element {
+		return el.Div().ID("mdsc").ScrollY().H(el.Dp(120)).Child(
+			el.Div().Py(20).Px(16).Child(
+				doc.Render(cx),
+				el.Div().H(el.Dp(400)),
+			),
+		)
+	}))
+
+	var router input.Router
+	var ops op.Ops
+	now := time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
+	frame := func() {
+		ops.Reset()
+		gtx := layout.Context{
+			Ops:         &ops,
+			Now:         now,
+			Source:      router.Source(),
+			Constraints: layout.Constraints{Max: image.Pt(400, 300)},
+			Metric:      unit.Metric{PxPerDp: 1, PxPerSp: 1},
+		}
+		loop.Lock()
+		loop.Drain()
+		root.Layout(gtx)
+		loop.Unlock()
+		router.Frame(&ops)
+	}
+
+	frame()
+
+	// 1. pointer.Cancel with Source==0 and PointerID==0 must cancel pending hold.
+	router.Queue(pointer.Event{Kind: pointer.Press, Source: pointer.Touch, PointerID: 5, Position: f32.Pt(40, 28)})
+	frame()
+	router.Queue(pointer.Event{Kind: pointer.Cancel})
+	frame()
+	now = now.Add(mdTouchHoldDelay + 100*time.Millisecond)
+	frame()
+	if doc.selection.selectedText() != "" || (doc.selection.touch != nil && doc.selection.touch.active) {
+		t.Fatalf("pointer.Cancel still triggered delayed markdown selection: %q", doc.selection.selectedText())
+	}
+
+	// 2. Slow vertical scroll longer than hold delay must not trigger selection.
+	router.Queue(pointer.Event{Kind: pointer.Press, Source: pointer.Touch, PointerID: 6, Position: f32.Pt(40, 28)})
+	frame()
+	for i := 1; i <= 6; i++ {
+		now = now.Add(100 * time.Millisecond)
+		router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Touch, PointerID: 6, Position: f32.Pt(40, 28-float32(i*4))})
+		frame()
+	}
+	router.Queue(pointer.Event{Kind: pointer.Release, Source: pointer.Touch, PointerID: 6, Position: f32.Pt(40, 4)})
+	frame()
+	if doc.selection.selectedText() != "" || (doc.selection.touch != nil && doc.selection.touch.active) {
+		t.Fatalf("slow scroll accidentally triggered markdown selection: %q", doc.selection.selectedText())
+	}
+}

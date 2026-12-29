@@ -455,8 +455,19 @@ func (r *RootWidget) paintTouchHandlesOverlay(gtx core.C, ov *touchOverlayState)
 					fn := h.OnDrag
 					core.Call(gtx, func() { fn(isStart, pt.Round()) })
 				}
-			case pointer.Release, pointer.Cancel:
+			case pointer.Release:
 				if ov.handleDragging != 0 && pe.PointerID == ov.handlePtrID {
+					ov.handleDragging = 0
+					if ov.handleKeepFocus != nil {
+						gtx.Execute(key.FocusCmd{Tag: ov.handleKeepFocus})
+					}
+					if h.OnEnd != nil {
+						fn := h.OnEnd
+						core.Call(gtx, fn)
+					}
+				}
+			case pointer.Cancel:
+				if ov.handleDragging != 0 {
 					ov.handleDragging = 0
 					if ov.handleKeepFocus != nil {
 						gtx.Execute(key.FocusCmd{Tag: ov.handleKeepFocus})

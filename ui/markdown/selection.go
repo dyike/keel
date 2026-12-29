@@ -164,6 +164,11 @@ func (s *documentSelection) update(gtx core.C, inputOrigin image.Point) {
 		}
 		switch e := ev.(type) {
 		case pointer.Event:
+			if e.Kind == pointer.Cancel {
+				s.dragging = false
+				s.cancelTouch()
+				break
+			}
 			// Events use the previous frame's transform, while ancestors may
 			// already have scrolled this frame. Convert through root coordinates.
 			pt := e.Position.Round().Add(inputOrigin).Sub(s.origin)
