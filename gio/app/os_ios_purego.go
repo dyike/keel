@@ -66,6 +66,7 @@ var (
 	selRemoveObserver                  = sel("removeObserver:")
 	selRemoveObserverNameObject        = sel("removeObserver:name:object:")
 	selIsFirstResponder                = sel("isFirstResponder")
+	selEndEditing                      = sel("endEditing:")
 	selAllObjects                      = sel("allObjects")
 	selCoalescedTouchesForTouch        = sel("coalescedTouchesForTouch:")
 	selLocationInView                  = sel("locationInView:")
@@ -836,15 +837,19 @@ func showTextInput(view uintptr) {
 
 func hideTextInput(view uintptr) {
 	withPool(func() {
-		if send(view, selIsFirstResponder)&0xff != 0 {
-			send(view, selResignFirstResponder)
-		}
 		if input := associated(view, iosKeyboardAssocKey()); input != 0 {
 			deleteIOSKeyboardEditor(input)
 			send(input, selSetDelegate, 0)
 			send(input, selResignFirstResponder)
 			send(input, selRemoveFromSuperview)
 			setAssociated(view, iosKeyboardAssocKey(), 0, objcAssociationRetainNonatomic)
+		}
+		if send(view, selIsFirstResponder)&0xff != 0 {
+			send(view, selResignFirstResponder)
+		}
+		send(view, selEndEditing, 1)
+		if win := send(view, selWindow); win != 0 {
+			send(win, selEndEditing, 1)
 		}
 	})
 }

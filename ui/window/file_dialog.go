@@ -60,3 +60,20 @@ func normalizeFileExtensions(exts []string) []string {
 	}
 	return out
 }
+
+func isImageOnlyFileDialog(opts FileDialogOptions) bool {
+	if opts.Directory || len(opts.Filters) == 0 {
+		return false
+	}
+	imageExts := []string{"png", "jpg", "jpeg", "webp", "gif", "heic", "heif", "bmp", "tif", "tiff"}
+	hasAny := false
+	for _, f := range opts.Filters {
+		for _, ext := range normalizeFileExtensions(f.Extensions) {
+			hasAny = true
+			if !slices.Contains(imageExts, strings.ToLower(ext)) {
+				return false
+			}
+		}
+	}
+	return hasAny
+}

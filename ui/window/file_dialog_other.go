@@ -1,4 +1,4 @@
-//go:build (!darwin || ios) && (!linux || android) && !windows
+//go:build !darwin && !ios && (!linux || android) && !windows
 
 package window
 
