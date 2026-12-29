@@ -50,6 +50,8 @@ type nodeExtra struct {
 	tabIndex        int
 	contextButton   pointer.Buttons
 	selected        optional[bool]
+	selBg           color.NRGBA
+	selHandle       color.NRGBA
 }
 
 // Node holds what an element was built with and, after layout, where it is.
@@ -919,9 +921,18 @@ func Text(s string) *TextEl {
 }
 
 // Selectable lets the user drag-select and copy this text with Cmd/Ctrl+C
-// and select all with Cmd/Ctrl+A.
+// and select all with Cmd/Ctrl+A. On touch devices a long-press selects text
+// with drag handles and a floating Copy / Select All pill.
 func (t *TextEl) Selectable() *TextEl {
 	t.node().selectable = true
+	return t
+}
+
+// SelectionColors customizes the selection highlight background and touch
+// drag-handle color on Selectable text (for example on colored chat bubbles).
+func (t *TextEl) SelectionColors(bg, handle color.NRGBA) *TextEl {
+	ex := t.node().ensureExtra()
+	ex.selBg, ex.selHandle = bg, handle
 	return t
 }
 

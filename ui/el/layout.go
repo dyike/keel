@@ -50,6 +50,7 @@ type engine struct {
 	horizontalView         *image.Rectangle
 	scratch                op.Ops          // measuring passes record here and discard
 	paintOffset            image.Point     // enclosing root origin for embedded widget input
+	touchHost              *RootWidget     // outermost root hosting touch overlays
 	origin                 image.Point     // absolute position of the node being painted's parent
 	visible                image.Rectangle // absolute area that can show anything
 	opaqueBackdrop         bool            // true inside an ancestor that painted an opaque background

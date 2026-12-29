@@ -44,6 +44,7 @@ type documentSelection struct {
 	scrollCarry float64
 	lastScroll  time.Time
 	origin      image.Point
+	touch       *mdTouchState
 }
 
 type selectionPart struct {
@@ -64,9 +65,14 @@ func (s *documentSelection) paint(gtx core.C, cx *el.Context, root el.Element, d
 		movedOrigin := origin != inputOrigin
 		s.origin = origin
 		s.update(gtx, inputOrigin)
+		s.updateTouchHandles(gtx, inputOrigin)
 		if s.dragging && s.dragged {
 			if movedOrigin {
-				s.extend(s.pointerRoot.Sub(origin))
+				if s.touch != nil && s.touch.drag != 0 {
+					s.applyTouchDrag(gtx, s.pointerRoot.Sub(origin))
+				} else {
+					s.extend(s.pointerRoot.Sub(origin))
+				}
 			}
 			s.autoScroll(gtx, cx, viewport)
 		} else {
@@ -80,6 +86,7 @@ func (s *documentSelection) paint(gtx core.C, cx *el.Context, root el.Element, d
 	area := clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops)
 	event.Op(gtx.Ops, s)
 	draw()
+	s.paintTouchHandles(gtx, cx, nil)
 	area.Pop()
 }
 
@@ -161,11 +168,18 @@ func (s *documentSelection) update(gtx core.C, inputOrigin image.Point) {
 			// Events use the previous frame's transform, while ancestors may
 			// already have scrolled this frame. Convert through root coordinates.
 			pt := e.Position.Round().Add(inputOrigin).Sub(s.origin)
+			if e.Source == pointer.Touch {
+				if s.handleTouchPointer(gtx, e, pt) {
+					claimedFocus = true
+				}
+				break
+			}
 			switch e.Kind {
 			case pointer.Press:
 				if !e.Buttons.Contain(pointer.ButtonPrimary) || s.dragging || !s.contains(pt) {
 					break
 				}
+				s.clearTouch()
 				s.all = false
 				s.lastScroll = time.Time{}
 				s.scrollCarry = 0
@@ -238,6 +252,10 @@ func (s *documentSelection) update(gtx core.C, inputOrigin image.Point) {
 			}
 		}
 	}
+	if s.tickTouchHold(gtx) {
+		claimedFocus = true
+	}
+	_ = claimedFocus
 }
 
 func (s *documentSelection) clear() {
@@ -247,6 +265,7 @@ func (s *documentSelection) clear() {
 	s.clicks = 0
 	s.lastScroll = time.Time{}
 	s.scrollCarry = 0
+	s.clearTouch()
 }
 
 func (s *documentSelection) selRange() (int, int) {

@@ -106,7 +106,7 @@ func (r *RootWidget) canRepaint(gtx core.C, visible image.Rectangle, origin imag
 			return false
 		}
 	}
-	if r.requestedFocus != nil || r.focusPending {
+	if r.requestedFocus != nil || r.focusPending || r.hasTouchOverlay() {
 		return false
 	}
 	for _, t := range r.timers {
@@ -139,7 +139,7 @@ func (r *RootWidget) canRetainInput(gtx core.C, visible image.Rectangle, origin 
 			return false
 		}
 	}
-	if r.requestedFocus != nil || r.focusPending || len(p.cx.layers) > 0 || len(r.activeLayers) > 0 {
+	if r.requestedFocus != nil || r.focusPending || len(p.cx.layers) > 0 || len(r.activeLayers) > 0 || r.hasTouchOverlay() {
 		return false
 	}
 	for _, t := range r.timers {

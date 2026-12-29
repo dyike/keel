@@ -20,6 +20,9 @@ GPUI-style elements and views: Views are ordinary structs, and each frame `Rende
 | `scrollbar.go`, `scrollbar_mode.go` | Scroll bar drawing, display strategy (including following system) and fade in and out |
 | `focus.go` | Native focus order, program focus, key bubbling and default activation, `FocusVisible` |
 | `input.go` | `Input`、`TextArea` |
+| `input_touch.go` | Touch long-press floating menu (Copy/Cut/Paste/Select All) and horizontal caret scrubbing with magnifier preview |
+| `touch_overlay.go` | Root-level floating touch action pill, caret magnifier bubble, and shared teardrop handle drawing |
+| `text_touch_select.go` | Touch long-press word selection, drag handles, and Copy/Select All pill for `Text.Selectable()` |
 | `style.go` | `Style`, length (`Dp`, `Sp`, `Frac`, `Full`, `Fr`), alignment constants |
 | `layout.go`, `flow.go` | flexbox (`Self` align-self), line wrapping and 2D grid layout (`GridCols`, `ColSpan`, `RowSpan`, `ColGap`/`RowGap`) |
 | `signal.go` | Fine-grained reactive `Signal[T]`, `Computed[T]` and auto-tracked `Context.Memo` with in-place nested updates |

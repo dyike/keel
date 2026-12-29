@@ -95,6 +95,7 @@ type elemState struct {
 	// containers. Keep the editor pointer here for generic focus checks.
 	editor     *widget.Editor
 	selectable *widget.Selectable
+	textTouch  *textTouchState
 	*inputState
 
 	onPointerMove func(x, y float32)
@@ -215,6 +216,7 @@ type inputState struct {
 	inputActions          []InputAction
 	inputSelection        *[2]int
 	inputUndo, inputRedo  []InputEdit
+	touch                 *inputTouchState
 	lastText              string // what Bind last synced, to spot program changes
 }
 

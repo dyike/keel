@@ -28,6 +28,7 @@ Render Markdown into `ui/el` elements, optimized for streaming output of AI chat
 | `preview.go` | Full line height budget, full line cropping and truncation status |
 | `ranges.go` | Rendered text snapshots, UTF-8 range highlighting, change migration and minimal vertical positioning |
 | `selection.go` | Document coordinates, cross-block selection, automatic edge scrolling, entire selection and plain text copy |
+| `touch_selection.go` | Touch long-press selection, exact piece-based teardrop handles, magnifier preview, and floating Copy/Select All pill |
 | `selection_units.go` | Unicode word selection, three-click selection, formulas and code line boundaries |
 
 Usage and Design: [Markdown](../../docs/markdown.md).

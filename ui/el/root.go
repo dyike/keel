@@ -205,6 +205,7 @@ type RootWidget struct {
 	// returned by a closing overlay shows its ring only then, like
 	// :focus-visible.
 	keyboardModality bool
+	touchOverlay     *touchOverlayState
 }
 
 // Root makes v the whole content of a window: it fills the window, with the
@@ -258,6 +259,9 @@ func (r *RootWidget) LayoutIn(gtx core.C, visible image.Rectangle, parent *Conte
 		return r.LayoutViewport(gtx, visible)
 	}
 	e := &parent.root.e
+	priorHost := r.e.touchHost
+	r.e.touchHost = parent.root.touchHost()
+	defer func() { r.e.touchHost = priorHost }()
 	return r.layoutViewport(gtx, visible, e.origin.Add(e.paintOffset), e.scrollParents)
 }
 
@@ -423,12 +427,14 @@ func (r *RootWidget) layoutViewport(gtx core.C, visible image.Rectangle, origin 
 	if live {
 		st.beginPaint()
 	}
+	r.beginTouchOverlay()
 	e.paint(tree)
 	e.paintFlights(visible.Intersect(image.Rectangle{Max: max}), nil)
 	e.textAtlasActive = false
 	area.Pop()
 	e.blockInput, e.blockFocus = false, false
 	r.paintLayers(&cx, base, priorFocus)
+	r.paintTouchOverlay(gtx, max)
 	if live {
 		st.endPaint()
 	}

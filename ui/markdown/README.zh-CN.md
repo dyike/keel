@@ -28,6 +28,7 @@
 | `preview.go` | 整篇行高预算、完整行裁剪及截断状态 |
 | `ranges.go` | 渲染文本快照、UTF-8 区间高亮、变更迁移和最小纵向定位 |
 | `selection.go` | 文档坐标、跨块选区、边缘自动滚动、整篇选中和纯文本复制 |
+| `touch_selection.go` | 触屏长按选词、基于精确字形片坐标的水滴拖拽手柄、放大镜预览与复制/全选浮层 |
 | `selection_units.go` | Unicode 选词、三击选段、公式与代码行边界 |
 
 使用和设计：[Markdown](../../docs/markdown.zh-CN.md)。

@@ -20,6 +20,9 @@ GPUI 风格的元素与视图：视图是普通 struct，每帧 `Render` 返回�
 | `scrollbar.go`、`scrollbar_mode.go` | 滚动条绘制、显示策略（含跟随系统）与淡入淡出 |
 | `focus.go` | 原生焦点顺序、程序焦点、按键冒泡与默认激活、`FocusVisible` |
 | `input.go` | `Input`、`TextArea` |
+| `input_touch.go` | 触屏输入框长按浮层菜单（复制/剪切/粘贴/全选）及长按/横滑光标滚动与放大镜预览 |
+| `touch_overlay.go` | 窗口根级触屏浮层操作胶囊、光标预览气泡与水滴选区手柄绘制 |
+| `text_touch_select.go` | `Text.Selectable()` 的触屏长按选词、拖拽手柄与复制/全选浮层 |
 | `style.go` | `Style`、长度（`Dp`、`Sp`、`Frac`、`Full`、`Fr`）、对齐常量 |
 | `layout.go`、`flow.go` | flexbox（含 `Self`）、换行与二维网格布局（`GridCols`、`ColSpan`、`RowSpan`、`ColGap`/`RowGap`） |
 | `signal.go` | 细粒度响应式 `Signal[T]`、`Computed[T]` 与自动依赖追踪的 `Context.Memo`（支持嵌套原地局部更新） |

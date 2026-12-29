@@ -778,9 +778,15 @@ func (e *engine) paintText(n *Node, inner image.Rectangle) {
 	} else {
 		lb := e.label(n, n.text)
 		if n.selectable && !n.effectiveDisabled && !e.blockInput {
-			lb.State = e.store.get(n.key).ensureSelectable()
+			st := e.store.get(n.key)
+			lb.State = st.ensureSelectable()
 			lb.SelectionColor = theme.Highlight
+			if n.extra != nil && n.extra.selBg.A != 0 {
+				lb.SelectionColor = n.extra.selBg
+			}
+			e.updateSelectableTouch(n, st, g, inner.Size())
 			e.paintLabel(g, lb)
+			e.paintSelectableTouchHandles(n, st, g, inner.Size())
 			if n.text != "" && !hasSemantics(n) {
 				area := clip.Rect{Max: inner.Size()}.Push(g.Ops)
 				semantic.LabelOp(n.text).Add(g.Ops)
@@ -940,6 +946,10 @@ func (e *engine) paintInput(n *Node, st *elemState, inner image.Rectangle) {
 		}
 		st.inputSelection = nil
 	}
+	// Register touch observer above material.Editor (after inner offset pops)
+	// in pass-through mode so normal taps reach the editor while long-press
+	// and horizontal caret scrubbing always see touch events.
+	defer e.paintInputTouch(n, st, n.size, inner, focused)
 	// A single-line box taller than its line (theme.ControlHeight) centers
 	// the line, like a native field; the editor keeps the line's height.
 	// Match the displayed text's script so Latin/Mono placeholders and values
