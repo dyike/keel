@@ -65,7 +65,6 @@ func (s *documentSelection) paint(gtx core.C, cx *el.Context, root el.Element, d
 		movedOrigin := origin != inputOrigin
 		s.origin = origin
 		s.update(gtx, inputOrigin)
-		s.updateTouchHandles(gtx, inputOrigin)
 		if s.dragging && s.dragged {
 			if movedOrigin {
 				if s.touch != nil && s.touch.drag != 0 {
@@ -233,8 +232,9 @@ func (s *documentSelection) update(gtx core.C, inputOrigin image.Point) {
 		case key.FocusEvent:
 			// The root blurs on every press before we claim focus again.
 			// Focus commands may take effect next frame. Ignore a queued blur
-			// when this event batch has already requested focus for a new drag.
-			if !e.Focus && !claimedFocus && !gtx.Focused(s) {
+			// when this event batch has already requested focus for a new drag
+			// or while dragging a root-level touch selection handle.
+			if !e.Focus && !claimedFocus && (s.touch == nil || s.touch.drag == 0) && !gtx.Focused(s) {
 				s.clear()
 			}
 		case key.Event:

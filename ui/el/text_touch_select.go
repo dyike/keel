@@ -22,7 +22,6 @@ const textTouchHoldDelay = 350 * time.Millisecond
 
 type textTouchState struct {
 	holdTag    uint8
-	handleTag  uint8
 	focusTag   uint8
 	lastOrigin image.Point
 
@@ -133,7 +132,6 @@ func (e *engine) updateSelectableTouch(n *Node, st *elemState, g core.C, size im
 	runes := []rune(n.text)
 	totalRunes := len(runes)
 	handleRadius := float32(g.Dp(8.5))
-	hitRadius := float32(g.Dp(32))
 	slop := float32(g.Dp(10))
 	slop2 := slop * slop
 
@@ -227,7 +225,7 @@ func (e *engine) updateSelectableTouch(n *Node, st *elemState, g core.C, size im
 				}
 			}
 		case key.FocusEvent:
-			if !ev.Focus && !claimedFocus && !g.Focused(&tt.focusTag) {
+			if !ev.Focus && !claimedFocus && tt.drag == 0 && !g.Focused(&tt.focusTag) {
 				tt.clear()
 			}
 		}
@@ -248,66 +246,6 @@ func (e *engine) updateSelectableTouch(n *Node, st *elemState, g core.C, size im
 	}
 
 	ensureLayout()
-	lo, hi := tt.normalized()
-	sx, _, syBot, hasStart := tt.layout.caretPoint(lo)
-	ex, _, eyBot, hasEnd := tt.layout.caretPoint(hi)
-	startCenter := TouchHandleCenter(sx, syBot, handleRadius, true)
-	endCenter := TouchHandleCenter(ex, eyBot, handleRadius, false)
-
-	for {
-		ev, ok := g.Event(pointer.Filter{
-			Target: &tt.handleTag,
-			Kinds:  pointer.Press | pointer.Drag | pointer.Release | pointer.Cancel,
-		})
-		if !ok {
-			break
-		}
-		pe, ok := ev.(pointer.Event)
-		if !ok {
-			continue
-		}
-		rootPt := f32.Pt(pe.Position.X+float32(inputOrigin.X), pe.Position.Y+float32(inputOrigin.Y))
-		localPt := f32.Pt(rootPt.X-float32(rootOrigin.X), rootPt.Y-float32(rootOrigin.Y))
-		switch pe.Kind {
-		case pointer.Press:
-			dStart := dist2Touch(localPt, startCenter)
-			dEnd := dist2Touch(localPt, endCenter)
-			hr2 := hitRadius * hitRadius
-			tt.lastScroll = time.Time{}
-			tt.scrollCarry = 0
-			tt.pointerRoot = rootPt
-			switch {
-			case hasStart && dStart <= hr2 && (!hasEnd || dStart <= dEnd):
-				tt.drag = 1
-				tt.start, tt.end = lo, hi
-				tt.activeCaret = lo
-				tt.dragID = pe.PointerID
-				claimedFocus = true
-				g.Execute(key.FocusCmd{Tag: &tt.focusTag})
-				g.Execute(pointer.GrabCmd{Tag: &tt.handleTag, ID: pe.PointerID})
-			case hasEnd && dEnd <= hr2:
-				tt.drag = 2
-				tt.start, tt.end = lo, hi
-				tt.activeCaret = hi
-				tt.dragID = pe.PointerID
-				claimedFocus = true
-				g.Execute(key.FocusCmd{Tag: &tt.focusTag})
-				g.Execute(pointer.GrabCmd{Tag: &tt.handleTag, ID: pe.PointerID})
-			}
-		case pointer.Drag:
-			if (tt.drag != 1 && tt.drag != 2) || pe.PointerID != tt.dragID {
-				continue
-			}
-			tt.pointerRoot = rootPt
-			applyDrag(localPt)
-		case pointer.Release, pointer.Cancel:
-			if (tt.drag == 1 || tt.drag == 2) && pe.PointerID == tt.dragID {
-				tt.drag = 0
-				tt.lastScroll = time.Time{}
-				tt.scrollCarry = 0
-			}
-		}
-	}
 
 	if tt.drag != 0 {
 		if movedOrigin {
@@ -344,7 +282,7 @@ func (e *engine) updateSelectableTouch(n *Node, st *elemState, g core.C, size im
 	}
 
 	// Paint selection highlight rectangles behind the text.
-	lo, hi = tt.normalized()
+	lo, hi := tt.normalized()
 	if lo >= hi {
 		return
 	}
@@ -391,8 +329,13 @@ func (e *engine) paintSelectableTouchHandles(n *Node, st *elemState, g core.C, s
 	if !tt.active {
 		return
 	}
+	// Register key-only focus tag inside an empty clip so it never blocks
+	// desktop mouse drag on widget.Selectable underneath.
+	focusArea := clip.Rect{}.Push(g.Ops)
+	event.Op(g.Ops, &tt.focusTag)
+	focusArea.Pop()
 	lo, hi := tt.normalized()
-	if lo >= hi {
+	if lo >= hi && tt.drag == 0 {
 		return
 	}
 	sx, syTop, syBot, hasStart := tt.layout.caretPoint(lo)
@@ -400,26 +343,6 @@ func (e *engine) paintSelectableTouchHandles(n *Node, st *elemState, g core.C, s
 	if !hasStart || !hasEnd {
 		return
 	}
-	handleClr := theme.Primary
-	if n.extra != nil && n.extra.selHandle.A != 0 {
-		handleClr = n.extra.selHandle
-	}
-	handleRadius := float32(g.Dp(8.5))
-	DrawTouchHandle(g, sx, syTop, syBot, handleRadius, true, handleClr)
-	DrawTouchHandle(g, ex, eyTop, eyBot, handleRadius, false, handleClr)
-
-	hr := int(math.Ceil(float64(g.Dp(32))))
-	for _, c := range []f32.Point{
-		TouchHandleCenter(sx, syBot, handleRadius, true),
-		TouchHandleCenter(ex, eyBot, handleRadius, false),
-	} {
-		cxPt, cyPt := int(math.Round(float64(c.X))), int(math.Round(float64(c.Y)))
-		box := image.Rect(cxPt-hr, cyPt-hr, cxPt+hr, cyPt+hr)
-		area := clip.Rect(box).Push(g.Ops)
-		event.Op(g.Ops, &tt.handleTag)
-		area.Pop()
-	}
-
 	host := paintingRoot
 	if host != nil {
 		host = host.touchHost()
@@ -427,15 +350,85 @@ func (e *engine) paintSelectableTouchHandles(n *Node, st *elemState, g core.C, s
 	if host == nil {
 		return
 	}
+
 	rootOrigin := e.origin.Add(e.paintOffset)
+	handleClr := theme.Primary
+	if n.extra != nil && n.extra.selHandle.A != 0 {
+		handleClr = n.extra.selHandle
+	}
+	selBg := theme.Highlight
+	if n.extra != nil && n.extra.selBg.A != 0 {
+		selBg = n.extra.selBg
+	}
+	handleRadius := float32(g.Dp(8.5))
+	totalRunes := utf8.RuneCountInString(tt.text)
+
+	// Register start/end teardrop handles on the top-level window root so they
+	// are never clipped by bubble/scroll bounds and never trigger root blur.
+	host.setTouchHandles(TouchHandles{
+		Start: TouchHandle{
+			X:    float32(rootOrigin.X) + sx,
+			YTop: float32(rootOrigin.Y) + syTop,
+			YBot: float32(rootOrigin.Y) + syBot,
+		},
+		End: TouchHandle{
+			X:    float32(rootOrigin.X) + ex,
+			YTop: float32(rootOrigin.Y) + eyTop,
+			YBot: float32(rootOrigin.Y) + eyBot,
+		},
+		Color: handleClr,
+		OnStart: func(isStart bool, rootPt image.Point) {
+			l, r := tt.normalized()
+			tt.start, tt.end = l, r
+			if isStart {
+				tt.drag = 1
+				tt.activeCaret = l
+			} else {
+				tt.drag = 2
+				tt.activeCaret = r
+			}
+			tt.pointerRoot = f32.Pt(float32(rootPt.X), float32(rootPt.Y))
+			tt.lastScroll = time.Time{}
+			tt.scrollCarry = 0
+		},
+		OnDrag: func(isStart bool, rootPt image.Point) {
+			tt.pointerRoot = f32.Pt(float32(rootPt.X), float32(rootPt.Y))
+			localX := float32(rootPt.X - rootOrigin.X)
+			localY := float32(rootPt.Y-rootOrigin.Y) - handleRadius*1.4
+			idx := tt.layout.hitRune(localX, localY, true, totalRunes)
+			if isStart {
+				tt.drag = 1
+				tt.start = idx
+			} else {
+				tt.drag = 2
+				tt.end = idx
+			}
+			tt.activeCaret = idx
+		},
+		OnEnd: func() {
+			tt.drag = 0
+			tt.lastScroll = time.Time{}
+			tt.scrollCarry = 0
+			l, r := tt.normalized()
+			if l == r && totalRunes > 0 {
+				if r < totalRunes {
+					r++
+				} else if l > 0 {
+					l--
+				}
+				tt.start, tt.end = l, r
+			}
+		},
+	}, &tt.focusTag, tt.clear)
+
 	if tt.drag != 0 {
 		ax, ayTop, _, aok := tt.layout.caretPoint(tt.activeCaret)
 		if !aok {
 			ax, ayTop = ex, eyTop
 		}
 		caretRoot := image.Pt(rootOrigin.X+int(math.Round(float64(ax))), rootOrigin.Y+int(math.Round(float64(ayTop))))
-		before, after := TouchPreviewWindow([]rune(tt.text), tt.activeCaret, 9)
-		host.setTouchMagnifier(caretRoot, caretRoot.Y, before, after, "")
+		before, after, selBefore, selAfter := touchSelectionWindow([]rune(tt.text), tt.activeCaret, lo, hi, 14)
+		host.setTouchMagnifier(caretRoot, caretRoot.Y, before, after, "", selBefore, selAfter, selBg)
 		return
 	}
 
@@ -445,7 +438,6 @@ func (e *engine) paintSelectableTouchHandles(n *Node, st *elemState, g core.C, s
 	maxY := max(int(math.Ceil(float64(syBot))), int(math.Ceil(float64(eyBot))))
 	anchor := image.Rect(rootOrigin.X+minX, rootOrigin.Y+minY, rootOrigin.X+maxX, rootOrigin.Y+maxY)
 	str := locale.Current()
-	totalRunes := utf8.RuneCountInString(tt.text)
 	items := []TouchMenuItem{
 		{
 			Label:  str.Copy,

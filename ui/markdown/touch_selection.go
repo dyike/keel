@@ -5,12 +5,9 @@ import (
 	"math"
 	"time"
 
-	"github.com/dyike/keel/gio/f32"
-	"github.com/dyike/keel/gio/io/event"
 	"github.com/dyike/keel/gio/io/key"
 	"github.com/dyike/keel/gio/io/pointer"
 	"github.com/dyike/keel/gio/op"
-	"github.com/dyike/keel/gio/op/clip"
 	"github.com/dyike/keel/ui/core"
 	"github.com/dyike/keel/ui/el"
 	"github.com/dyike/keel/ui/locale"
@@ -20,8 +17,6 @@ import (
 const mdTouchHoldDelay = 350 * time.Millisecond
 
 type mdTouchState struct {
-	handleTag uint8
-
 	pressing  bool
 	pressID   pointer.ID
 	pressPt   image.Point
@@ -193,97 +188,13 @@ func (s *documentSelection) applyTouchDrag(gtx core.C, pt image.Point) {
 	}
 }
 
-func (s *documentSelection) updateTouchHandles(gtx core.C, inputOrigin image.Point) (changed bool) {
-	t := s.touch
-	if t == nil || !t.active {
-		return false
-	}
-	lo, hi := s.selRange()
-	if lo >= hi {
-		t.active = false
-		return false
-	}
-	handleRadius := float32(gtx.Dp(8.5))
-	hitRadius := float32(gtx.Dp(32))
-	hr2 := hitRadius * hitRadius
-	sx, _, syBot, hasStart := s.caretPoint(lo)
-	ex, _, eyBot, hasEnd := s.caretPoint(hi)
-	startCenter := el.TouchHandleCenter(sx, syBot, handleRadius, true)
-	endCenter := el.TouchHandleCenter(ex, eyBot, handleRadius, false)
-
-	dist2 := func(a, b f32.Point) float32 {
-		dx, dy := a.X-b.X, a.Y-b.Y
-		return dx*dx + dy*dy
-	}
-
-	for {
-		ev, ok := gtx.Event(pointer.Filter{
-			Target: &t.handleTag,
-			Kinds:  pointer.Press | pointer.Drag | pointer.Release | pointer.Cancel,
-		})
-		if !ok {
-			break
-		}
-		pe, ok := ev.(pointer.Event)
-		if !ok {
-			continue
-		}
-		pt := pe.Position.Round().Add(inputOrigin).Sub(s.origin)
-		localPt := f32.Pt(float32(pt.X), float32(pt.Y))
-		switch pe.Kind {
-		case pointer.Press:
-			dStart := dist2(localPt, startCenter)
-			dEnd := dist2(localPt, endCenter)
-			s.lastScroll = time.Time{}
-			s.scrollCarry = 0
-			s.pointerRoot = pt.Add(s.origin)
-			switch {
-			case hasStart && dStart <= hr2 && (!hasEnd || dStart <= dEnd):
-				t.drag = 1
-				s.sel = [2]int{lo, hi}
-				t.activeCaret = lo
-				t.dragID = pe.PointerID
-				s.dragging, s.dragged = true, true
-				gtx.Execute(key.FocusCmd{Tag: s})
-				gtx.Execute(pointer.GrabCmd{Tag: &t.handleTag, ID: pe.PointerID})
-				changed = true
-			case hasEnd && dEnd <= hr2:
-				t.drag = 2
-				s.sel = [2]int{lo, hi}
-				t.activeCaret = hi
-				t.dragID = pe.PointerID
-				s.dragging, s.dragged = true, true
-				gtx.Execute(key.FocusCmd{Tag: s})
-				gtx.Execute(pointer.GrabCmd{Tag: &t.handleTag, ID: pe.PointerID})
-				changed = true
-			}
-		case pointer.Drag:
-			if (t.drag != 1 && t.drag != 2) || pe.PointerID != t.dragID {
-				continue
-			}
-			s.pointerRoot = pt.Add(s.origin)
-			s.applyTouchDrag(gtx, pt)
-			changed = true
-		case pointer.Release, pointer.Cancel:
-			if (t.drag == 1 || t.drag == 2) && pe.PointerID == t.dragID {
-				t.drag = 0
-				s.dragging = false
-				s.lastScroll = time.Time{}
-				s.scrollCarry = 0
-				changed = true
-			}
-		}
-	}
-	return changed
-}
-
-func (s *documentSelection) paintTouchHandles(gtx core.C, cx *el.Context, onSelectAll func()) {
+func (s *documentSelection) paintTouchHandles(gtx core.C, cx *el.Context, onUpdate func()) {
 	t := s.touch
 	if !gtx.Enabled() || t == nil || !t.active {
 		return
 	}
 	lo, hi := s.selRange()
-	if lo >= hi {
+	if lo >= hi && t.drag == 0 {
 		return
 	}
 	sx, syTop, syBot, hasStart := s.caretPoint(lo)
@@ -291,21 +202,77 @@ func (s *documentSelection) paintTouchHandles(gtx core.C, cx *el.Context, onSele
 	if !hasStart || !hasEnd {
 		return
 	}
-	handleRadius := float32(gtx.Dp(8.5))
-	el.DrawTouchHandle(gtx, sx, syTop, syBot, handleRadius, true, theme.Primary)
-	el.DrawTouchHandle(gtx, ex, eyTop, eyBot, handleRadius, false, theme.Primary)
 
-	hr := int(math.Ceil(float64(gtx.Dp(32))))
-	for _, c := range []f32.Point{
-		el.TouchHandleCenter(sx, syBot, handleRadius, true),
-		el.TouchHandleCenter(ex, eyBot, handleRadius, false),
-	} {
-		cxPt, cyPt := int(math.Round(float64(c.X))), int(math.Round(float64(c.Y)))
-		box := image.Rect(cxPt-hr, cyPt-hr, cxPt+hr, cyPt+hr)
-		area := clip.Rect(box).Push(gtx.Ops)
-		event.Op(gtx.Ops, &t.handleTag)
-		area.Pop()
-	}
+	probeLift := gtx.Dp(12)
+	// Register start/end teardrop handles on the top-level window root so they
+	// are never clipped by message/scroll bounds and touching a handle never
+	// triggers root blur.
+	cx.ShowTouchHandles(el.TouchHandles{
+		Start: el.TouchHandle{
+			X:    float32(s.origin.X) + sx,
+			YTop: float32(s.origin.Y) + syTop,
+			YBot: float32(s.origin.Y) + syBot,
+		},
+		End: el.TouchHandle{
+			X:    float32(s.origin.X) + ex,
+			YTop: float32(s.origin.Y) + eyTop,
+			YBot: float32(s.origin.Y) + eyBot,
+		},
+		Color: theme.Primary,
+		OnStart: func(isStart bool, rootPt image.Point) {
+			l, r := s.selRange()
+			s.sel = [2]int{l, r}
+			s.dragging, s.dragged = true, true
+			s.pointerRoot = rootPt
+			s.lastScroll = time.Time{}
+			s.scrollCarry = 0
+			if isStart {
+				t.drag = 1
+				t.activeCaret = l
+			} else {
+				t.drag = 2
+				t.activeCaret = r
+			}
+			if onUpdate != nil {
+				onUpdate()
+			}
+		},
+		OnDrag: func(isStart bool, rootPt image.Point) {
+			s.pointerRoot = rootPt
+			localPt := rootPt.Sub(s.origin)
+			localPt.Y -= probeLift
+			idx := s.hit(localPt)
+			if isStart {
+				t.drag = 1
+				s.sel[0] = idx
+			} else {
+				t.drag = 2
+				s.sel[1] = idx
+			}
+			t.activeCaret = idx
+			if onUpdate != nil {
+				onUpdate()
+			}
+		},
+		OnEnd: func() {
+			t.drag = 0
+			s.dragging = false
+			s.lastScroll = time.Time{}
+			s.scrollCarry = 0
+			l, r := s.selRange()
+			if l == r && len(s.text) > 0 {
+				if r < len(s.text) {
+					r++
+				} else if l > 0 {
+					l--
+				}
+				s.sel = [2]int{l, r}
+			}
+			if onUpdate != nil {
+				onUpdate()
+			}
+		},
+	}, s, s.clear)
 
 	if t.drag != 0 {
 		ax, ayTop, _, aok := s.caretPoint(t.activeCaret)
@@ -313,8 +280,11 @@ func (s *documentSelection) paintTouchHandles(gtx core.C, cx *el.Context, onSele
 			ax, ayTop = ex, eyTop
 		}
 		caretRoot := image.Pt(s.origin.X+int(math.Round(float64(ax))), s.origin.Y+int(math.Round(float64(ayTop))))
-		before, after := el.TouchPreviewWindow(s.text, t.activeCaret, 9)
-		cx.ShowTouchMagnifier(caretRoot, caretRoot.Y, before, after, "")
+		selBg := SelectionBg
+		if selBg.A == 0 {
+			selBg = theme.Highlight
+		}
+		cx.ShowTouchSelectionMagnifier(caretRoot, caretRoot.Y, s.text, t.activeCaret, lo, hi, selBg)
 		return
 	}
 
@@ -344,8 +314,8 @@ func (s *documentSelection) paintTouchHandles(gtx core.C, cx *el.Context, onSele
 				s.all = true
 				s.sel = [2]int{0, len(s.text)}
 				t.activeCaret = len(s.text)
-				if onSelectAll != nil {
-					onSelectAll()
+				if onUpdate != nil {
+					onUpdate()
 				}
 			},
 		})

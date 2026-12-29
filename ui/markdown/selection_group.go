@@ -128,7 +128,6 @@ func (g *SelectionGroup) Decorate(cx *el.Context, root *el.DivEl) *el.DivEl {
 		}
 		before, moved, dragging := s.sel, s.moved, s.dragging
 		s.update(gtx, inputOrigin)
-		touchChanged := s.updateTouchHandles(gtx, inputOrigin)
 		if s.dragging && s.dragged {
 			if s.touch != nil && s.touch.drag != 0 {
 				s.applyTouchDrag(gtx, s.pointerRoot.Sub(g.origin))
@@ -136,7 +135,7 @@ func (g *SelectionGroup) Decorate(cx *el.Context, root *el.DivEl) *el.DivEl {
 				s.extend(s.pointerRoot.Sub(g.origin))
 			}
 		}
-		if before != s.sel || moved != s.moved || dragging != s.dragging || touchChanged {
+		if before != s.sel || moved != s.moved || dragging != s.dragging {
 			g.distribute()
 			gtx.Execute(op.InvalidateCmd{})
 		}

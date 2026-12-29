@@ -2,6 +2,7 @@ package el
 
 import (
 	"image"
+	"image/color"
 	"math"
 	"time"
 	"unicode/utf8"
@@ -479,12 +480,12 @@ func (e *engine) paintInputTouch(n *Node, st *elemState, boxSize image.Point, in
 		if spec.password {
 			textVal = ""
 		}
-		before, after := TouchPreviewWindow([]rune(textVal), touch.currentCaret, 9)
+		before, after := TouchPreviewWindow([]rune(textVal), touch.currentCaret, 10)
 		hint := ""
 		if !spec.readOnly && len(textVal) == 0 {
 			hint = locale.Current().Paste
 		}
-		host.setTouchMagnifier(touch.scrubFingerRoot.Round(), rootOrigin.Y, before, after, hint)
+		host.setTouchMagnifier(touch.scrubFingerRoot.Round(), rootOrigin.Y, before, after, hint, 0, 0, color.NRGBA{})
 		return
 	}
 
