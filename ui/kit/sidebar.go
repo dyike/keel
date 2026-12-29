@@ -428,7 +428,9 @@ func (v *SidebarView) Render(cx *el.Context) el.Element {
 	}
 
 	first, last := 0, len(v.rows)
-	if len(v.rows) > 0 {
+	// Accessibility clients need the offscreen links and their bounds to
+	// request scrolling. A spacer alone has no semantic children.
+	if len(v.rows) > 0 && !cx.NeedsOffscreenSemantics() {
 		off, view, _ := cx.ScrollState(base + "/scroll")
 		if view <= 0 {
 			if v.height > 0 {

@@ -21,8 +21,8 @@ func TestNewTabAwareShaperRendersBlankTabWithoutMutatingSource(t *testing.T) {
 	sh := NewTabAwareShaper(faces, text.NoSystemFonts())
 	for _, value := range []string{"a\tb", "\t", "\t\tx", "x\t"} {
 		sh.LayoutString(text.Parameters{
-			Font:    font.Font{Typeface: "Go"},
-			PxPerEm: fixed.I(16),
+			Font:     font.Font{Typeface: "Go"},
+			PxPerEm:  fixed.I(16),
 			MaxWidth: 1000,
 		}, value)
 		for _, r := range value {

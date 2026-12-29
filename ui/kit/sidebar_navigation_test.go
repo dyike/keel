@@ -2,9 +2,11 @@ package kit
 
 import (
 	"fmt"
+	"testing"
+
 	"github.com/dyike/keel/gio/io/key"
 	"github.com/dyike/keel/ui/el"
-	"testing"
+	"github.com/dyike/keel/ui/internal/loop"
 )
 
 func TestSidebarSlotsStayVisibleAndKeyboardScrolls(t *testing.T) {
@@ -143,5 +145,33 @@ func TestSidebarScrollbarGutter(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestSidebarOffscreenAccessibility(t *testing.T) {
+	defer loop.SetAccessibility(loop.Accessibility())
+	loop.SetAccessibility(false)
+	items := make([]SidebarItem, 80)
+	for i := range items {
+		items[i] = SidebarItem{ID: fmt.Sprint(i), Label: fmt.Sprintf("Item %d", i)}
+	}
+	h := page(Sidebar().Height(280).Section("", items...))
+	h.Frame()
+	if !shown(h, "Item 0") || shown(h, "Item 79") {
+		t.Fatal("expected only nearby rows before accessibility attaches")
+	}
+	loop.SetAccessibility(true)
+	h.Frame()
+	link, ok := node(h, "Item 79")
+	if !ok || link.Desc.Description != "link" {
+		t.Fatalf("expected offscreen link, got %+v", link.Desc)
+	}
+	if b := link.Desc.Bounds; b.Empty() || b.Min.Y < bounds(h, "Item 0").Min.Y+280 {
+		t.Fatalf("incorrect offscreen bounds: %v", b)
+	}
+	loop.SetAccessibility(false)
+	h.Frame()
+	if shown(h, "Item 79") {
+		t.Fatal("sidebar did not resume virtualization")
 	}
 }

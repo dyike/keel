@@ -1,9 +1,15 @@
 package el
 
 import (
-	"github.com/dyike/keel/gio/op"
 	"image"
+
+	"github.com/dyike/keel/gio/op"
+	"github.com/dyike/keel/ui/internal/loop"
 )
+
+// NeedsOffscreenSemantics reports whether a platform accessibility client
+// needs to discover and scroll to elements outside the visible viewport.
+func (cx *Context) NeedsOffscreenSemantics() bool { return loop.Accessibility() }
 
 // PixelScale returns the current number of physical pixels per dp.
 // It is available during Render and defaults to one for an unset metric.

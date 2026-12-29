@@ -11,7 +11,9 @@ const (
 	nsHapticFeedbackPerformanceTimeNow = 1
 )
 
-func platformHaptic(style HapticStyle) {
+func platformHapticSupported() bool { return true }
+
+func platformTriggerHaptic(style HapticStyle) {
 	appkit.MainAsync(func() {
 		mgr := appkit.Class("NSHapticFeedbackManager")
 		if mgr == 0 {

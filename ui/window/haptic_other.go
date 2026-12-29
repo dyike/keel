@@ -1,6 +1,6 @@
-//go:build !ios
+//go:build !darwin && !ios
 
 package window
 
-func platformHapticSupported() bool   { return false }
+func platformHapticSupported() bool     { return false }
 func platformTriggerHaptic(HapticStyle) {}

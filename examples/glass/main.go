@@ -55,15 +55,15 @@ func (d *demo) Render(cx *el.Context) el.Element {
 			}),
 			el.Div().Row().Items(el.Center).Gap(8).Child(
 				kit.Button(text("Open Clear", "打开 Clear"), func() {
-					window.Haptic(window.HapticLight)
+					window.TriggerHaptic(window.HapticLight)
 					openDemo(window.GlassClear, true)
 				}).ID("glass-clear").Variant(kit.ButtonGlass).GlassTint(theme.Primary).Render(cx),
 				kit.Button(text("Compare Frosted", "对比毛玻璃"), func() {
-					window.Haptic(window.HapticSelection)
+					window.TriggerHaptic(window.HapticSelection)
 					openDemo(window.GlassFrosted, true)
 				}).ID("glass-frosted").Variant(kit.ButtonGlass).Render(cx),
 				kit.Button(text("Toggle appearance", "切换明暗"), func() {
-					window.Haptic(window.HapticMedium)
+					window.TriggerHaptic(window.HapticMedium)
 					if !dark {
 						theme.Apply(theme.Dark())
 						_ = window.SetNativeAppearance(window.AppearanceDark)
