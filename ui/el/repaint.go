@@ -260,13 +260,16 @@ func (r *RootWidget) repaint(gtx core.C, visible image.Rectangle) core.D {
 	paintingRoot = r
 	defer func() { paintingRoot = prior }()
 	st.beginPaint()
+	r.beginTouchOverlay()
 	e.paint(tree)
 	e.paintFlights(visible.Intersect(image.Rectangle{Max: max}), nil)
 	e.textAtlasActive = false
 	area.Pop()
 	e.blockInput, e.blockFocus = false, false
 	r.paintLayers(cx, base, r.focusedTag())
+	r.paintTouchOverlay(gtx, max)
 	st.endPaint()
+	flushClipboard(gtx)
 	e.sweepContentStates()
 	e.sweepSharedLayouts()
 	r.repaints++

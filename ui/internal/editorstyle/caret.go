@@ -90,10 +90,10 @@ func (c *Caret) LayoutDecorated(gtx layout.Context, style material.EditorStyle, 
 	c.focused, c.start, c.end, c.length = true, start, end, ed.Len()
 	pos := ed.CaretCoords().Round()
 	baseline := pos.Y
-	if ed.Len() == 0 && style.Hint != "" {
-		// Material paints the hint as a separate Label. Empty editor shaping
-		// may use a different fallback font/baseline, so align with the hint's
-		// first visible line rather than the empty buffer's caret baseline.
+	if ed.Len() == 0 {
+		// Material paints the hint as a separate Label, and empty editor shaping
+		// may use a different fallback font/baseline than real glyphs. Align with
+		// the hint's first visible line, or mixed-script text when hint is blank.
 		if hint, ok := hintBaseline(gtx, style, shaper); ok {
 			baseline = hint
 		}
@@ -119,6 +119,8 @@ func (c *Caret) LayoutDecorated(gtx layout.Context, style material.EditorStyle, 
 		// Reserve 2dp so that expansion cannot close the gap at 2x scale.
 		x1 = pos.X - gtx.Dp(2)
 		x0 = x1 - width
+		area.Min.X = x0
+	} else if x0 < area.Min.X {
 		area.Min.X = x0
 	}
 	c.bounds = image.Rect(x0, top, x1, bottom).Intersect(area)
@@ -192,12 +194,16 @@ func hintBaseline(gtx layout.Context, style material.EditorStyle, shaper *text.S
 	if style.Editor.SingleLine {
 		maxLines = 1
 	}
+	sample := style.Hint
+	if strings.TrimSpace(sample) == "" {
+		sample = "国Ag"
+	}
 	shaper.LayoutString(text.Parameters{
 		Font: style.Font, PxPerEm: fixed.I(gtx.Sp(style.TextSize)),
 		MaxWidth: gtx.Constraints.Max.X, MinWidth: gtx.Constraints.Min.X,
 		MaxLines: maxLines, Alignment: style.Editor.Alignment, Locale: gtx.Locale,
 		LineHeight: fixed.I(gtx.Sp(style.LineHeight)), LineHeightScale: style.LineHeightScale,
-	}, style.Hint)
+	}, sample)
 	g, ok := shaper.NextGlyph()
 	if !ok {
 		return 0, false

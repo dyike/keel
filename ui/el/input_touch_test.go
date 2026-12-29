@@ -146,7 +146,10 @@ func TestInputTouchLongPressPasteAndSelectAll(t *testing.T) {
 		t.Fatalf("expected %q button after Select All", locale.Current().Cut)
 	}
 	h.clickRect(copyRect)
-	h.frame()
+	_, copied, ok := h.router.WriteClipboard()
+	if !ok || string(copied) != "hello world" {
+		t.Fatalf("Copy did not write clipboard immediately: ok=%v data=%q", ok, string(copied))
+	}
 	if h.root.touchOverlay != nil && h.root.touchOverlay.hasPill {
 		t.Fatal("expected pill to close after Copy")
 	}
@@ -193,5 +196,124 @@ func TestInputTouchCaretScrub(t *testing.T) {
 	}
 	if h.root.touchOverlay != nil && h.root.touchOverlay.hasPill {
 		t.Fatal("scrubbing release must not open the copy/paste menu")
+	}
+}
+
+func TestInputTouchLongPressSurvivesKeyboardResizeAndCancelsOnScroll(t *testing.T) {
+	locale.Apply(locale.Chinese())
+
+	// 1. Bottom-anchored input shifting upward when the soft keyboard shrinks the viewport
+	// must keep the pending long-press alive and open the floating Paste pill.
+	val := ""
+	height := 500
+	var router input.Router
+	var ops op.Ops
+	root := Root(ViewFunc(func(*Context) Element {
+		return Div().WFull().HFull().Child(
+			Div().Grow(),
+			Div().Px(16).Pb(12).Child(
+				Input().ID("bottom-box").Name("底部输入").Bind(&val).H(Dp(44)).
+					PasteReader(func(done func(core.ClipboardData, error)) {
+						done(core.ClipboardData{Text: "pasted"}, nil)
+					}),
+			),
+		)
+	}))
+	now := time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
+	frame := func(h int) {
+		height = h
+		ops.Reset()
+		gtx := layout.Context{
+			Ops:         &ops,
+			Now:         now,
+			Source:      router.Source(),
+			Constraints: layout.Exact(image.Pt(400, height)),
+			Metric:      unit.Metric{PxPerDp: 1, PxPerSp: 1},
+		}
+		loop.Lock()
+		loop.Drain()
+		root.Layout(gtx)
+		loop.Unlock()
+		router.Frame(&ops)
+	}
+	findSemantic := func(label string) (image.Rectangle, bool) {
+		nodes := router.AppendSemantics(nil)
+		var walk func(n input.SemanticNode) (image.Rectangle, bool)
+		walk = func(n input.SemanticNode) (image.Rectangle, bool) {
+			if n.Desc.Label == label {
+				return n.Desc.Bounds, true
+			}
+			for _, c := range n.Children {
+				if r, ok := walk(c); ok {
+					return r, true
+				}
+			}
+			return image.Rectangle{}, false
+		}
+		for _, n := range nodes {
+			if r, ok := walk(n); ok {
+				return r, true
+			}
+		}
+		return image.Rectangle{}, false
+	}
+
+	frame(500)
+	boxRect, ok := findSemantic("底部输入")
+	if !ok {
+		t.Fatal("missing bottom input")
+	}
+	pt := f32.Pt(float32(boxRect.Min.X+boxRect.Max.X)/2, float32(boxRect.Min.Y+boxRect.Max.Y)/2)
+	router.Queue(pointer.Event{Kind: pointer.Press, Source: pointer.Touch, PointerID: 1, Position: pt})
+	for _, h := range []int{500, 420, 340, 280} {
+		now = now.Add(50 * time.Millisecond)
+		frame(h)
+	}
+	now = now.Add(inputTouchHoldDelay)
+	frame(280)
+	if !root.hasTouchOverlay() || !root.touchOverlay.hasMag {
+		t.Fatal("expected long-press hold to survive keyboard viewport shrink")
+	}
+	router.Queue(pointer.Event{Kind: pointer.Release, Source: pointer.Touch, PointerID: 1, Position: pt})
+	frame(280)
+	frame(280)
+	pasteRect, ok := findSemantic(locale.Current().Paste)
+	if !ok {
+		t.Fatalf("expected floating %q button after long-press across keyboard resize", locale.Current().Paste)
+	}
+	c := f32.Pt(float32(pasteRect.Min.X+pasteRect.Max.X)/2, float32(pasteRect.Min.Y+pasteRect.Max.Y)/2)
+	router.Queue(
+		pointer.Event{Kind: pointer.Press, Source: pointer.Touch, PointerID: 2, Position: c},
+		pointer.Event{Kind: pointer.Release, Source: pointer.Touch, PointerID: 2, Position: c},
+	)
+	frame(280)
+	frame(280)
+	frame(280)
+	if val != "pasted" {
+		t.Fatalf("val = %q, want %q", val, "pasted")
+	}
+
+	// 2. An input inside a scroll container that actually scrolls must still cancel hold.
+	scrollVal := ""
+	hScroll := newTouchTestHarness(ViewFunc(func(*Context) Element {
+		return Div().ID("form-sc").ScrollY().H(Dp(140)).Child(
+			Div().Pt(20).Px(16).Child(
+				Input().ID("scrolled-box").Bind(&scrollVal).H(Dp(44)),
+				Div().H(Dp(400)),
+			),
+		)
+	}))
+	scrollPt := f32.Pt(80, 42)
+	hScroll.router.Queue(pointer.Event{Kind: pointer.Press, Source: pointer.Touch, PointerID: 5, Position: scrollPt})
+	hScroll.frame()
+	for i := 1; i <= 6; i++ {
+		hScroll.now = hScroll.now.Add(100 * time.Millisecond)
+		hScroll.router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Touch, PointerID: 5, Position: f32.Pt(80, 42-float32(i*4))})
+		hScroll.frame()
+	}
+	hScroll.router.Queue(pointer.Event{Kind: pointer.Release, Source: pointer.Touch, PointerID: 5, Position: f32.Pt(80, 18)})
+	hScroll.frame()
+	if hScroll.root.hasTouchOverlay() {
+		t.Fatal("scrolling an enclosing container must cancel pending input long-press")
 	}
 }

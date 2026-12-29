@@ -50,6 +50,7 @@ type TouchHandles struct {
 type touchPillButton struct {
 	tag     uint8
 	pressed bool
+	ptrID   pointer.ID
 }
 
 type touchOverlayState struct {
@@ -59,6 +60,7 @@ type touchOverlayState struct {
 	pillKeepFocus event.Tag
 	pillKeepIME   bool
 	pillDismiss   func()
+	pillBgTag     uint8
 	pillButtons   []touchPillButton
 
 	hasHandles      bool
@@ -194,7 +196,12 @@ func (cx *Context) ShowTouchPill(anchor image.Rectangle, items []TouchMenuItem, 
 	if len(onDismiss) > 0 {
 		dismiss = onDismiss[0]
 	}
-	cx.root.touchHost().setTouchPill(anchor, items, nil, false, dismiss)
+	host := cx.root.touchHost()
+	var keepFocus event.Tag
+	if host.touchOverlay != nil && host.touchOverlay.hasHandles {
+		keepFocus = host.touchOverlay.handleKeepFocus
+	}
+	host.setTouchPill(anchor, items, keepFocus, false, dismiss)
 }
 
 // ShowTouchHandles registers start/end teardrop selection handles on the
@@ -390,6 +397,10 @@ func (r *RootWidget) paintTouchOverlay(gtx core.C, maxSize image.Point) {
 	}
 	if ov.hasPill && len(ov.pillItems) > 0 {
 		r.paintTouchPill(gtx, maxSize, ov)
+	} else {
+		for i := range ov.pillButtons {
+			ov.pillButtons[i].pressed = false
+		}
 	}
 }
 
@@ -746,6 +757,30 @@ func (r *RootWidget) paintTouchPill(gtx core.C, maxSize image.Point, ov *touchOv
 	paint.FillShape(gtx.Ops, theme.Surface, rad.rrect(pillRect).Op(gtx.Ops))
 	paint.FillShape(gtx.Ops, theme.Border, clip.Stroke{Path: rad.rrect(pillRect).Path(gtx.Ops), Width: float32(max(1, gtx.Dp(1)))}.Op())
 
+	// Absorb touches across the entire pill so tapping near the rounded edge,
+	// outer padding, or divider never leaks through to the root blur handler
+	// and dismisses selection without copying.
+	if gtx.Enabled() {
+		for {
+			ev, ok := gtx.Event(pointer.Filter{
+				Target: &ov.pillBgTag,
+				Kinds:  pointer.Press | pointer.Drag | pointer.Release | pointer.Cancel,
+			})
+			if !ok {
+				break
+			}
+			if pe, ok := ev.(pointer.Event); ok && (pe.Kind == pointer.Press || pe.Kind == pointer.Release) && ov.pillKeepFocus != nil {
+				gtx.Execute(key.FocusCmd{Tag: ov.pillKeepFocus})
+				if ov.pillKeepIME {
+					gtx.Execute(key.SoftKeyboardCmd{Show: true})
+				}
+			}
+		}
+	}
+	pillArea := clip.Rect(pillRect).Push(gtx.Ops)
+	event.Op(gtx.Ops, &ov.pillBgTag)
+	pillArea.Pop()
+
 	x := padOuter
 	btnY := (pillH - btnH) / 2
 	for i, it := range ov.pillItems {
@@ -757,12 +792,24 @@ func (r *RootWidget) paintTouchPill(gtx core.C, maxSize image.Point, ov *touchOv
 		mb := measured[i]
 		btn := &ov.pillButtons[i]
 		btnRect := image.Rect(x, btnY, x+mb.btnW, btnY+btnH)
+		// Gapless hit rect covering outer padding, rounded corners, and divider
+		// so thumb taps near button edges always register reliably.
+		hitMinX, hitMaxX := x, x+mb.btnW
+		if i == 0 {
+			hitMinX = 0
+		} else {
+			hitMinX -= divW
+		}
+		if i == len(ov.pillItems)-1 {
+			hitMaxX = totalW
+		}
+		hitRect := image.Rect(hitMinX, 0, hitMaxX, pillH)
 
 		if gtx.Enabled() {
 			for {
 				ev, ok := gtx.Event(pointer.Filter{
 					Target: &btn.tag,
-					Kinds:  pointer.Press | pointer.Release | pointer.Cancel,
+					Kinds:  pointer.Press | pointer.Drag | pointer.Release | pointer.Cancel,
 				})
 				if !ok {
 					break
@@ -774,6 +821,8 @@ func (r *RootWidget) paintTouchPill(gtx core.C, maxSize image.Point, ov *touchOv
 				switch pe.Kind {
 				case pointer.Press:
 					btn.pressed = true
+					btn.ptrID = pe.PointerID
+					gtx.Execute(pointer.GrabCmd{Tag: &btn.tag, ID: pe.PointerID})
 					if ov.pillKeepFocus != nil {
 						gtx.Execute(key.FocusCmd{Tag: ov.pillKeepFocus})
 						if ov.pillKeepIME {
@@ -781,7 +830,9 @@ func (r *RootWidget) paintTouchPill(gtx core.C, maxSize image.Point, ov *touchOv
 						}
 					}
 				case pointer.Release:
-					wasPressed := btn.pressed
+					if !btn.pressed || pe.PointerID != btn.ptrID {
+						continue
+					}
 					btn.pressed = false
 					if ov.pillKeepFocus != nil {
 						gtx.Execute(key.FocusCmd{Tag: ov.pillKeepFocus})
@@ -789,7 +840,7 @@ func (r *RootWidget) paintTouchPill(gtx core.C, maxSize image.Point, ov *touchOv
 							gtx.Execute(key.SoftKeyboardCmd{Show: true})
 						}
 					}
-					if wasPressed && it.OnClick != nil {
+					if it.OnClick != nil {
 						fn := it.OnClick
 						core.Call(gtx, fn)
 					}
@@ -799,14 +850,17 @@ func (r *RootWidget) paintTouchPill(gtx core.C, maxSize image.Point, ov *touchOv
 			}
 		}
 
-		btnArea := clip.UniformRRect(btnRect, btnH/2).Push(gtx.Ops)
-		if btn.pressed {
-			paint.Fill(gtx.Ops, theme.Subtle)
-		}
+		hitArea := clip.Rect(hitRect).Push(gtx.Ops)
 		event.Op(gtx.Ops, &btn.tag)
 		core.Role("button").Add(gtx.Ops)
 		semantic.LabelOp(it.Label).Add(gtx.Ops)
 		semantic.EnabledOp(true).Add(gtx.Ops)
+		hitArea.Pop()
+
+		btnArea := clip.UniformRRect(btnRect, btnH/2).Push(gtx.Ops)
+		if btn.pressed {
+			paint.Fill(gtx.Ops, theme.Subtle)
+		}
 		tx := x + (mb.btnW-mb.sz.X)/2
 		ty := btnY + (btnH-mb.sz.Y)/2
 		tr := op.Offset(image.Pt(tx, ty)).Push(gtx.Ops)

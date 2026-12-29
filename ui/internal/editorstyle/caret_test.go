@@ -250,3 +250,45 @@ func TestEmptyCaretAlignsWithPlaceholderPixels(t *testing.T) {
 		}
 	}
 }
+
+func TestEmptyCaretWithoutHintMatchesTypedBaseline(t *testing.T) {
+	for _, hint := range []string{"", " "} {
+		for _, scale := range []int{1, 2} {
+			t.Run(fmt.Sprintf("hint=%q/%dx", hint, scale), func(t *testing.T) {
+				measureCaretY := func(initial string) (int, int) {
+					size := image.Pt(200*scale, 55*scale)
+					var ed widget.Editor
+					ed.SetText(initial)
+					ed.SetCaret(0, 0)
+					var caret Caret
+					var ops op.Ops
+					var router input.Router
+					for frame := 0; frame < 3; frame++ {
+						ops.Reset()
+						gtx := layout.Context{Ops: &ops, Now: time.Now(), Source: router.Source(), Constraints: layout.Exact(size), Metric: unit.Metric{PxPerDp: float32(scale), PxPerSp: float32(scale)}}
+						for {
+							if _, ok := ed.Update(gtx); !ok {
+								break
+							}
+						}
+						if frame == 1 {
+							gtx.Execute(key.FocusCmd{Tag: &ed})
+						}
+						style := material.Editor(theme.Material, &ed, hint)
+						caret.Layout(gtx, style, theme.Material.Shaper)
+						router.Frame(&ops)
+					}
+					if caret.bounds.Empty() {
+						t.Fatalf("missing caret for initial=%q", initial)
+					}
+					return caret.bounds.Min.Y, caret.bounds.Max.Y
+				}
+				emptyTop, emptyBot := measureCaretY("")
+				typedTop, typedBot := measureCaretY("国Ag")
+				if diff := (emptyTop + emptyBot) - (typedTop + typedBot); diff < -2*scale || diff > 2*scale {
+					t.Fatalf("empty caret y=%d..%d differs from typed y=%d..%d", emptyTop, emptyBot, typedTop, typedBot)
+				}
+			})
+		}
+	}
+}

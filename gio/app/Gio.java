@@ -43,17 +43,30 @@ public final class Gio {
 	static private native void runGoMain(byte[] dataDir, Context context);
 
 	static void writeClipboard(Context ctx, String s) {
+		if (ctx == null) {
+			return;
+		}
 		ClipboardManager m = (ClipboardManager)ctx.getSystemService(Context.CLIPBOARD_SERVICE);
+		if (m == null) {
+			return;
+		}
 		m.setPrimaryClip(ClipData.newPlainText(null, s));
 	}
 
 	static String readClipboard(Context ctx) {
+		if (ctx == null) {
+			return null;
+		}
 		ClipboardManager m = (ClipboardManager)ctx.getSystemService(Context.CLIPBOARD_SERVICE);
+		if (m == null) {
+			return null;
+		}
 		ClipData c = m.getPrimaryClip();
 		if (c == null || c.getItemCount() < 1) {
 			return null;
 		}
-		return c.getItemAt(0).coerceToText(ctx).toString();
+		CharSequence cs = c.getItemAt(0).coerceToText(ctx);
+		return cs != null ? cs.toString() : null;
 	}
 
 	static void wakeupMainThread() {

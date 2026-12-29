@@ -27,7 +27,7 @@ const inputTouchHoldDelay = 450 * time.Millisecond
 type inputTouchState struct {
 	tag          uint8
 	lastOrigin   image.Point
-	pressOrigin  image.Point
+	pressScroll  image.Point
 	pressing     bool
 	held         bool
 	scrubbed     bool
@@ -244,6 +244,17 @@ func (l touchShapedLayout) caretPoint(idx int) (x, yTop, yBot float32, ok bool) 
 	return last.x1, last.yTop, last.yBottom, true
 }
 
+func (e *engine) scrollParentOffset() image.Point {
+	var total image.Point
+	for _, sc := range e.scrollParents {
+		if sc != nil && sc.scrollElemState != nil {
+			total.X += sc.scrollX
+			total.Y += sc.scrollY
+		}
+	}
+	return total
+}
+
 func (e *engine) paintInputTouch(n *Node, st *elemState, boxSize image.Point, inner image.Rectangle, focused bool) {
 	gtx := e.gtx
 	if !gtx.Enabled() || n.effectiveDisabled || e.blockInput || boxSize.X <= 0 || boxSize.Y <= 0 {
@@ -390,7 +401,7 @@ func (e *engine) paintInputTouch(n *Node, st *elemState, boxSize image.Point, in
 			touch.pressLocal = pe.Position
 			touch.lastLocal = pe.Position
 			touch.pressRoot = rootPt
-			touch.pressOrigin = rootOrigin
+			touch.pressScroll = e.scrollParentOffset()
 			touch.pressTime = gtx.Now
 			touch.wasFocused = focused
 			touch.anchorCaret = selStart
@@ -468,16 +479,18 @@ func (e *engine) paintInputTouch(n *Node, st *elemState, boxSize image.Point, in
 	}
 
 	if touch.pressing && !touch.held {
+		// Cancel if an enclosing scroll container scrolled, while allowing
+		// soft-keyboard insets or bottom-dock expansion to shift the field.
 		drift := gtx.Dp(3)
-		od := rootOrigin.Sub(touch.pressOrigin)
-		if od.X < -drift || od.X > drift || od.Y < -drift || od.Y > drift {
+		sd := e.scrollParentOffset().Sub(touch.pressScroll)
+		if sd.X < -drift || sd.X > drift || sd.Y < -drift || sd.Y > drift {
 			touch.pressing = false
 		}
 	}
 	if touch.pressing && !touch.held {
 		due := touch.pressTime.Add(inputTouchHoldDelay)
 		if !gtx.Now.Before(due) {
-			enterHold(touch.lastLocal, touch.pressRoot, false)
+			enterHold(touch.pressLocal, touch.pressRoot, false)
 		} else {
 			gtx.Execute(op.InvalidateCmd{At: due})
 		}
@@ -521,7 +534,11 @@ func (e *engine) paintInputTouch(n *Node, st *elemState, boxSize image.Point, in
 				Label:  str.Copy,
 				Accent: true,
 				OnClick: func() {
-					st.inputActions = append(st.inputActions, InputCopy)
+					if sel := ed.SelectedText(); sel != "" {
+						WriteClipboard(sel)
+					} else {
+						st.inputActions = append(st.inputActions, InputCopy)
+					}
 					touch.menuOpen = false
 				},
 			})
@@ -530,6 +547,9 @@ func (e *engine) paintInputTouch(n *Node, st *elemState, boxSize image.Point, in
 			items = append(items, TouchMenuItem{
 				Label: str.Cut,
 				OnClick: func() {
+					if sel := ed.SelectedText(); sel != "" {
+						WriteClipboard(sel)
+					}
 					st.inputActions = append(st.inputActions, InputCut)
 					touch.menuOpen = false
 				},

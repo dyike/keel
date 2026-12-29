@@ -181,6 +181,7 @@ type window struct {
 // gioView hold cached JNI methods for GioView.
 var gioView struct {
 	once               sync.Once
+	getContext         C.jmethodID
 	getDensity         C.jmethodID
 	getFontScale       C.jmethodID
 	showTextInput      C.jmethodID
@@ -467,6 +468,7 @@ func AppContext() uintptr {
 func Java_org_gioui_GioView_onCreateView(env *C.JNIEnv, class C.jclass, view C.jobject) C.jlong {
 	gioView.once.Do(func() {
 		m := &gioView
+		m.getContext = getMethodID(env, class, "getContext", "()Landroid/content/Context;")
 		m.getDensity = getMethodID(env, class, "getDensity", "()I")
 		m.getFontScale = getMethodID(env, class, "getFontScale", "()F")
 		m.showTextInput = getMethodID(env, class, "showTextInput", "()V")
@@ -1329,18 +1331,32 @@ func newWindow(window *callbacks, options []Option) {
 	<-mainWindow.windows
 }
 
+func (w *window) clipboardContext(env *C.JNIEnv) C.jobject {
+	if w.view != 0 && gioView.getContext != nil {
+		if ctx, err := callObjectMethod(env, w.view, gioView.getContext); err == nil && ctx != 0 {
+			return ctx
+		}
+	}
+	return android.appCtx
+}
+
 func (w *window) WriteClipboard(mime string, s []byte) {
-	runInJVM(javaVM(), func(env *C.JNIEnv) {
-		jstr := javaString(env, string(s))
+	text := string(s)
+	// Run on the Android main Looper with the foreground Activity context when
+	// available; background JNI threads without a Looper fail in ClipboardManager.
+	runOnMain(func(env *C.JNIEnv) {
+		ctx := w.clipboardContext(env)
+		jstr := javaString(env, text)
 		callStaticVoidMethod(env, android.gioCls, android.mwriteClipboard,
-			jvalue(android.appCtx), jvalue(jstr))
+			jvalue(ctx), jvalue(jstr))
 	})
 }
 
 func (w *window) ReadClipboard() {
-	runInJVM(javaVM(), func(env *C.JNIEnv) {
+	runOnMain(func(env *C.JNIEnv) {
+		ctx := w.clipboardContext(env)
 		c, err := callStaticObjectMethod(env, android.gioCls, android.mreadClipboard,
-			jvalue(android.appCtx))
+			jvalue(ctx))
 		if err != nil {
 			return
 		}
