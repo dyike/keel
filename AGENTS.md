@@ -186,3 +186,9 @@ go run ./cmd/keel run ./examples/hello                   # the CLI's dev loop
   `docs/automation.md`.
 - `work/`, `TODO.md` and `TODO.zh-CN.md` are local only (gitignored).
 - Keep PRs to one change; explain what and why in the commit message.
+
+<!-- onecatch:team-rules -->
+## 已确认的团队偏好
+
+- 发布前检查已有 Release，发布后独立复核标签、实际提交、发布状态和 Latest，避免重复发布。
+<!-- /onecatch:team-rules -->
