@@ -32,7 +32,9 @@ jobs:
       - name: Test the complete module, including Gio and go-text
         run: go test ./...
       - name: Check races in the complete module
-        run: go test -race ./...
+        # Keep unrelated race-instrumented packages from competing with
+        # wall-clock frame checks. Concurrency within each package is unchanged.
+        run: go test -race -p 1 ./...
       - name: Execute the native macOS ABI probes without cgo
         run: CGO_ENABLED=0 go test ./gio/internal/nativeabi -count=1
   distribution:

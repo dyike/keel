@@ -11,13 +11,19 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/dyike/keel/gio/op"
 	"github.com/dyike/keel/ui/core"
 	"github.com/dyike/keel/ui/el"
 	"github.com/dyike/keel/ui/theme"
 	"github.com/dyike/keel/ui/window"
 )
 
+const morphTitle = "动画 / Keel text 👩🏽‍💻"
+
+var moved = el.Pose{X: 180, Y: 20, Scale: 1.1, Rotate: 10, Fade: .1}
+
 type probe struct {
+	warmup          *el.RootWidget
 	root            *el.RootWidget
 	target          el.Pose
 	width           float32
@@ -62,6 +68,16 @@ func (p *probe) RetainFrames() {
 	}
 }
 func (p *probe) Layout(c core.C) core.D {
+	// Draw the transformed card and fallback glyphs once before timing
+	// motion. Cold font and GPU setup can consume an entire 600ms tween.
+	// Use a separate root so the measured view starts at its original pose
+	// with no transition history or counts from the warmup.
+	if p.warmup != nil {
+		d := p.warmup.Layout(c)
+		p.warmup = nil
+		c.Execute(op.InvalidateCmd{})
+		return d
+	}
 	d := p.root.Layout(c)
 	p.frames.Add(1)
 	p.pixels.Store(uint64(c.Constraints.Max.X)<<32 | uint64(uint32(c.Constraints.Max.Y)))
@@ -69,12 +85,18 @@ func (p *probe) Layout(c core.C) core.D {
 	return d
 }
 func fail(message string) { fmt.Println("FAIL:", message); os.Exit(1) }
+func newProbe(full bool) *probe {
+	p := &probe{ready: make(chan struct{}), width: 160, title: "Keel 动画 / pose", count: 19, full: full}
+	p.root = el.Root(p)
+	p.warmup = el.Root(&probe{target: moved, width: 240, title: morphTitle, count: 19})
+	return p
+}
+
 func main() {
 	time.AfterFunc(20*time.Second, func() { fail("native pose timeout; requires a visible drawing window") })
 	full := flag.Bool("full", false, "rebuild the same animated view on every frame for comparison")
 	flag.Parse()
-	p := &probe{ready: make(chan struct{}), width: 160, title: "Keel 动画 / pose", count: 19, full: *full}
-	p.root = el.Root(p)
+	p := newProbe(*full)
 	w := window.Open(window.Options{Title: "Keel native pose", Width: 640, Height: 400, Content: p})
 	go func() {
 		<-p.ready
@@ -91,12 +113,12 @@ func main() {
 			core.Update(func() {
 				switch i {
 				case 0:
-					p.target = el.Pose{X: 180, Y: 20, Scale: 1.1, Rotate: 10, Fade: .1}
+					p.target = moved
 				case 1:
 					p.target = el.Pose{}
 					p.width = 240
 				case 2:
-					p.title = "动画 / Keel text 👩🏽‍💻"
+					p.title = morphTitle
 				case 3:
 					p.count = 20
 				case 4:

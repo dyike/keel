@@ -20,6 +20,8 @@ jobs:
       CGO_ENABLED: '0'
       CC: /nonexistent-c-compiler
       LIBGL_ALWAYS_SOFTWARE: '1'
+      # Wait for each native resize before checking the persisted size.
+      KEEL_RESIZE_REQUIRED: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
