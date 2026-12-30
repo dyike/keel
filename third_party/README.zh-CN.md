@@ -32,10 +32,14 @@ Keel 自带它绘制界面所用的库的副本，这样可以直接修复和优
   `GioActivity` 时主线程卡死（仅在首次创建窗口 `!ok` 时写入 `mainWindow.windows`，重建时
   重置并重新应用状态栏/导航栏与显示模式）；在 `onSurfaceDestroyed`/`detach` 释放
   `ANativeWindow` 前先销毁 EGL surface 并触发 `TrimGPU()`，退后台 `onStopView` 同步裁剪
-  GPU 缓存；将 `EGL_BAD_SURFACE`/`EGL_BAD_NATIVE_WINDOW`/`EGL_CONTEXT_LOST` 映射为
+  GPU 缓存；为 Android EGL 上下文接入 `idleDebounce{trims: true}`（`gio/app/egl_android.go`
+  经 `runOnAndroidMain` 在静止 1 秒后释放可重建 GLES FBO，滚动与交互期间零打扰）；
+  将 `EGL_BAD_SURFACE`/`EGL_BAD_NATIVE_WINDOW`/`EGL_CONTEXT_LOST` 映射为
   `gpu.ErrDeviceLost` 并在 `Lock()` 中支持限次重建恢复；为 OpenGL ES 后端增加
-  `TrimScratch()` 释放液态玻璃与 sRGB scratch FBO；`runInJVM` 复用单个常驻已挂载的
-  JVM 工作线程避免 ART 线程反复挂/卸抖动；`AndroidManifest.xml` 的 `configChanges` 补全
+  `TrimScratch()`（释放液态玻璃与 sRGB scratch FBO 并调用 `glFlush()` 使 Mali/Adreno
+  驱动及时回收 `GL mtrack`），并在液态玻璃 scratch FBO 面积超过当前请求 4 倍时按需缩容；
+  `runInJVM` 复用单个常驻已挂载的 JVM 工作线程避免 ART 线程反复挂/卸抖动；
+  `AndroidManifest.xml` 的 `configChanges` 补全
   `uiMode|density|fontScale|locale|layoutDirection|keyboard|navigation`。测试见
   `gio/app/android_lifecycle_test.go`。
 

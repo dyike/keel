@@ -228,11 +228,17 @@ func (g *glassPass) trimScratch() {
 
 // TrimScratch frees rebuildable OpenGL scratch FBOs (Liquid Glass blur targets
 // and emulated sRGB FBO) while keeping compiled shader programs alive.
+// Calling Flush ensures mobile tile-based GPUs (Mali/Adreno) immediately
+// release the deleted backing stores instead of holding GL mtrack until a
+// future frame.
 func (b *Backend) TrimScratch() {
 	b.glass.trimScratch()
 	if b.sRGBFBO != nil {
 		b.sRGBFBO.Release()
 		b.sRGBFBO = nil
+	}
+	if b.funcs != nil {
+		b.funcs.Flush()
 	}
 }
 
@@ -315,13 +321,37 @@ func (g *glassPass) ensureScratch(b *Backend, w, h int) bool {
 	if w <= 0 || h <= 0 {
 		return false
 	}
+	reqW := (w + 63) &^ 63
+	reqH := (h + 63) &^ 63
 	if g.texA != nil && g.texB != nil && g.texW >= w && g.texH >= h {
+		// Shrink oversized scratch FBOs (e.g. after a large glass modal closes
+		// leaving only compact navigation pills) when retained area exceeds 4x
+		// the active request.
+		curArea := g.texW * g.texH
+		reqArea := reqW * reqH
+		if curArea <= 256*256 || curArea <= reqArea*4 {
+			return true
+		}
+		nw, nh := reqW, reqH
+		binding := driver.BufferBindingTexture | driver.BufferBindingFramebuffer
+		tA, err := b.NewTexture(driver.TextureFormatSRGBA, nw, nh, driver.FilterLinear, driver.FilterLinear, binding)
+		if err != nil {
+			return true
+		}
+		tB, err := b.NewTexture(driver.TextureFormatSRGBA, nw, nh, driver.FilterLinear, driver.FilterLinear, binding)
+		if err != nil {
+			tA.Release()
+			return true
+		}
+		g.texA.Release()
+		g.texB.Release()
+		g.texA = tA.(*texture)
+		g.texB = tB.(*texture)
+		g.texW, g.texH = nw, nh
 		return true
 	}
-	nw := max(g.texW, w)
-	nh := max(g.texH, h)
-	nw = (nw + 63) &^ 63
-	nh = (nh + 63) &^ 63
+	nw := max(g.texW, reqW)
+	nh := max(g.texH, reqH)
 	binding := driver.BufferBindingTexture | driver.BufferBindingFramebuffer
 	tA, err := b.NewTexture(driver.TextureFormatSRGBA, nw, nh, driver.FilterLinear, driver.FilterLinear, binding)
 	if err != nil {

@@ -1640,6 +1640,10 @@ func runOnMain(f func(env *C.JNIEnv)) {
 	mainQueue.enqueue(f)
 }
 
+func runOnAndroidMain(f func()) {
+	mainQueue.enqueue(func(*C.JNIEnv) { f() })
+}
+
 //export Java_org_gioui_Gio_scheduleMainFuncs
 func Java_org_gioui_Gio_scheduleMainFuncs(env *C.JNIEnv, cls C.jclass) {
 	mainQueue.drain(func(f func(env *C.JNIEnv)) {

@@ -49,9 +49,14 @@ the prefixes above (see [docs/single-module.md](../docs/single-module.md)).
   `mainWindow.windows` only on initial window creation (`!ok`) and re-applying
   Activity bar/mode config on attach; release EGL surfaces and trim GPU caches
   before calling `ANativeWindow_release` in `onSurfaceDestroyed`/`detach` and
-  on `onStopView`; map `EGL_BAD_SURFACE`/`EGL_BAD_NATIVE_WINDOW`/`EGL_CONTEXT_LOST`
+  on `onStopView`; add debounced idle GPU trimming (`idleDebounce{trims: true}`
+  in `gio/app/egl_android.go` via `runOnAndroidMain`) so idle Android windows
+  reclaim OpenGL ES FBOs after 1 s of quiet without interfering with scrolling;
+  map `EGL_BAD_SURFACE`/`EGL_BAD_NATIVE_WINDOW`/`EGL_CONTEXT_LOST`
   to `gpu.ErrDeviceLost` with bounded `Lock` recovery; add OpenGL ES
-  `TrimScratch()` for Liquid Glass / sRGB FBOs; reuse one persistent attached
+  `TrimScratch()` (with `glFlush()` so Mali/Adreno drivers immediately reclaim
+  deleted FBO backing stores) and shrink oversized Liquid Glass scratch FBOs
+  when retained area exceeds 4x the active request; reuse one persistent attached
   JVM worker thread in `runInJVM` to eliminate ART thread attach/detach churn;
   and expand `GioActivity` `android:configChanges` to cover `uiMode`, `density`,
   `fontScale`, `locale`, `layoutDirection`, `keyboard`, and `navigation`.
