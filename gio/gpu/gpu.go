@@ -478,6 +478,9 @@ func (g *gpu) Trim() {
 	if t, ok := g.ctx.(interface{ Trim() }); ok {
 		t.Trim()
 	}
+	if t, ok := g.ctx.(interface{ TrimScratch() }); ok {
+		t.TrimScratch()
+	}
 }
 
 func (g *gpu) collect(viewport image.Point, frameOps *op.Ops) {

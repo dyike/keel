@@ -46,6 +46,9 @@ var (
 
 const (
 	_EGL_ALPHA_SIZE             = 0x3021
+	_EGL_BAD_NATIVE_WINDOW      = 0x300b
+	_EGL_BAD_SURFACE            = 0x300d
+	_EGL_CONTEXT_LOST           = 0x300e
 	_EGL_BLUE_SIZE              = 0x3022
 	_EGL_CONFIG_CAVEAT          = 0x3027
 	_EGL_CONTEXT_CLIENT_VERSION = 0x3098
@@ -85,9 +88,17 @@ func (c *Context) Release() {
 
 func (c *Context) Present() error {
 	if !eglSwapBuffers(c.disp, c.eglSurf) {
-		return fmt.Errorf("eglSwapBuffers failed (%x)", eglGetError())
+		code := eglGetError()
+		if isSurfaceOrContextLost(code) {
+			return fmt.Errorf("eglSwapBuffers failed (0x%x): %w", code, gpu.ErrDeviceLost)
+		}
+		return fmt.Errorf("eglSwapBuffers failed (%x)", code)
 	}
 	return nil
+}
+
+func isSurfaceOrContextLost(code _EGLint) bool {
+	return code == _EGL_BAD_SURFACE || code == _EGL_BAD_NATIVE_WINDOW || code == _EGL_CONTEXT_LOST
 }
 
 func NewContext(disp NativeDisplayType) (*Context, error) {
@@ -161,10 +172,14 @@ func (c *Context) MakeCurrent() error {
 	runtime.LockOSThread()
 
 	if c.eglSurf == nilEGLSurface && !c.eglCtx.surfaceless {
-		return errors.New("no surface created yet EGL_KHR_surfaceless_context is not supported")
+		return fmt.Errorf("no surface created yet EGL_KHR_surfaceless_context is not supported: %w", gpu.ErrDeviceLost)
 	}
 	if !eglMakeCurrent(c.disp, c.eglSurf, c.eglSurf, c.eglCtx.ctx) {
-		return fmt.Errorf("eglMakeCurrent error 0x%x", eglGetError())
+		code := eglGetError()
+		if isSurfaceOrContextLost(code) {
+			return fmt.Errorf("eglMakeCurrent error 0x%x: %w", code, gpu.ErrDeviceLost)
+		}
+		return fmt.Errorf("eglMakeCurrent error 0x%x", code)
 	}
 	return nil
 }

@@ -36,6 +36,18 @@ static void jni_DeleteGlobalRef(JNIEnv *env, jobject obj) {
 	(*env)->DeleteGlobalRef(env, obj);
 }
 
+static void jni_DeleteLocalRef(JNIEnv *env, jobject obj) {
+	(*env)->DeleteLocalRef(env, obj);
+}
+
+static jint jni_PushLocalFrame(JNIEnv *env, jint capacity) {
+	return (*env)->PushLocalFrame(env, capacity);
+}
+
+static jobject jni_PopLocalFrame(JNIEnv *env, jobject result) {
+	return (*env)->PopLocalFrame(env, result);
+}
+
 static jclass jni_GetObjectClass(JNIEnv *env, jobject obj) {
 	return (*env)->GetObjectClass(env, obj);
 }
@@ -90,6 +102,10 @@ static jsize jni_GetStringLength(JNIEnv *env, jstring str) {
 
 static const jchar *jni_GetStringChars(JNIEnv *env, jstring str) {
 	return (*env)->GetStringChars(env, str, NULL);
+}
+
+static void jni_ReleaseStringChars(JNIEnv *env, jstring str, const jchar *chars) {
+	(*env)->ReleaseStringChars(env, str, chars);
 }
 
 static jthrowable jni_ExceptionOccurred(JNIEnv *env) {
@@ -291,7 +307,9 @@ var windows = make(map[*callbacks]*window)
 
 var mainWindow = newWindowRendezvous()
 
-var mainFuncs = make(chan func(env *C.JNIEnv), 1)
+var mainQueue = androidMainQueue[*C.JNIEnv]{
+	wake: wakeupMainThread,
+}
 
 var (
 	dataPath string
@@ -501,10 +519,16 @@ func Java_org_gioui_GioView_onCreateView(env *C.JNIEnv, class C.jclass, view C.j
 		w.callbacks.SetDriver(w)
 		cnf.apply(unit.Metric{}, wopts.options)
 		windows[wopts.window] = w
+		mainWindow.windows <- struct{}{}
 	} else {
 		cnf = w.config
+		// Reset cached Activity-scoped window attributes so setConfig re-applies
+		// them onto the newly created Android Activity window.
+		w.config.Orientation = 0
+		w.config.NavigationColor = color.NRGBA{}
+		w.config.StatusColor = color.NRGBA{}
+		w.config.Mode = 0
 	}
-	mainWindow.windows <- struct{}{}
 	if w.view != 0 {
 		w.detach(env)
 	}
@@ -529,6 +553,7 @@ func Java_org_gioui_GioView_onStopView(env *C.JNIEnv, class C.jclass, handle C.j
 	w := cgo.Handle(handle).Value().(*window)
 	w.started = false
 	w.visible = false
+	w.callbacks.TrimGPU()
 }
 
 //export Java_org_gioui_GioView_onStartView
@@ -543,15 +568,21 @@ func Java_org_gioui_GioView_onStartView(env *C.JNIEnv, class C.jclass, handle C.
 //export Java_org_gioui_GioView_onSurfaceDestroyed
 func Java_org_gioui_GioView_onSurfaceDestroyed(env *C.JNIEnv, class C.jclass, handle C.jlong) {
 	w := cgo.Handle(handle).Value().(*window)
-	w.win = nil
 	w.visible = false
+	// Release the EGL surface and trim GPU caches while ANativeWindow is still
+	// valid, then drop our ANativeWindow reference so Android can reclaim buffers.
+	w.callbacks.ReleaseSurface()
+	w.releaseNativeWindow()
 }
 
 //export Java_org_gioui_GioView_onSurfaceChanged
 func Java_org_gioui_GioView_onSurfaceChanged(env *C.JNIEnv, class C.jclass, handle C.jlong, surf C.jobject) {
 	w := cgo.Handle(handle).Value().(*window)
-	w.win = C.ANativeWindow_fromSurface(env, surf)
-	if w.started {
+	w.releaseNativeWindow()
+	if surf != 0 {
+		w.win = C.ANativeWindow_fromSurface(env, surf)
+	}
+	if w.started && w.win != nil {
 		w.setVisible(env)
 	}
 }
@@ -804,7 +835,18 @@ func (w *window) semIDFor(virtID C.jint) input.SemanticID {
 	return input.SemanticID(virtID)
 }
 
+func (w *window) releaseNativeWindow() {
+	if w.win != nil {
+		C.ANativeWindow_release(w.win)
+		w.win = nil
+	}
+}
+
 func (w *window) detach(env *C.JNIEnv) {
+	w.started = false
+	w.visible = false
+	w.callbacks.ReleaseSurface()
+	w.releaseNativeWindow()
 	callVoidMethod(env, w.view, gioView.unregister)
 	w.processEvent(AndroidViewEvent{})
 	w.handle.Delete()
@@ -813,6 +855,9 @@ func (w *window) detach(env *C.JNIEnv) {
 }
 
 func (w *window) setVisible(env *C.JNIEnv) {
+	if w.win == nil {
+		return
+	}
 	width, height := C.ANativeWindow_getWidth(w.win), C.ANativeWindow_getHeight(w.win)
 	if width == 0 || height == 0 {
 		return
@@ -822,6 +867,9 @@ func (w *window) setVisible(env *C.JNIEnv) {
 }
 
 func (w *window) setVisual(visID int) error {
+	if w.win == nil {
+		return errOutOfDate
+	}
 	if C.ANativeWindow_setBuffersGeometry(w.win, 0, 0, C.int32_t(visID)) != 0 {
 		return errors.New("ANativeWindow_setBuffersGeometry failed")
 	}
@@ -829,6 +877,9 @@ func (w *window) setVisual(visID int) error {
 }
 
 func (w *window) nativeWindow() (*C.ANativeWindow, int, int) {
+	if w.win == nil {
+		return nil, 0, 0
+	}
 	width, height := C.ANativeWindow_getWidth(w.win), C.ANativeWindow_getHeight(w.win)
 	return w.win, int(width), int(height)
 }
@@ -857,7 +908,7 @@ func (w *window) SetAnimating(anim bool) {
 }
 
 func (w *window) draw(env *C.JNIEnv, sync bool) {
-	if !w.visible {
+	if !w.visible || w.win == nil {
 		return
 	}
 	size := image.Pt(int(C.ANativeWindow_getWidth(w.win)), int(C.ANativeWindow_getHeight(w.win)))
@@ -1274,6 +1325,21 @@ func newObject(env *C.JNIEnv, cls C.jclass, method C.jmethodID, args ...jvalue) 
 	return res, exception(env)
 }
 
+func deleteLocalRef(env *C.JNIEnv, obj C.jobject) {
+	if obj != 0 {
+		C.jni_DeleteLocalRef(env, obj)
+	}
+}
+
+func withLocalFrame(env *C.JNIEnv, capacity C.jint, fn func()) {
+	if C.jni_PushLocalFrame(env, capacity) == 0 {
+		defer C.jni_PopLocalFrame(env, 0)
+	} else {
+		_ = exception(env)
+	}
+	fn()
+}
+
 // exception returns an error corresponding to the pending
 // exception, or nil if no exception is pending. The pending
 // exception is cleared.
@@ -1282,13 +1348,16 @@ func exception(env *C.JNIEnv) error {
 	if thr == 0 {
 		return nil
 	}
+	defer deleteLocalRef(env, C.jobject(thr))
 	C.jni_ExceptionClear(env)
 	cls := getObjectClass(env, C.jobject(thr))
+	defer deleteLocalRef(env, C.jobject(cls))
 	toString := getMethodID(env, cls, "toString", "()Ljava/lang/String;")
 	msg, err := callObjectMethod(env, C.jobject(thr), toString)
 	if err != nil {
 		return err
 	}
+	defer deleteLocalRef(env, msg)
 	return errors.New(goString(env, C.jstring(msg)))
 }
 
@@ -1310,7 +1379,15 @@ func goString(env *C.JNIEnv, str C.jstring) string {
 		return ""
 	}
 	strlen := C.jni_GetStringLength(env, C.jstring(str))
+	if strlen == 0 {
+		return ""
+	}
 	chars := C.jni_GetStringChars(env, C.jstring(str))
+	if chars == nil {
+		_ = exception(env)
+		return ""
+	}
+	defer C.jni_ReleaseStringChars(env, C.jstring(str), chars)
 	utf16Chars := unsafe.Slice((*uint16)(unsafe.Pointer(chars)), strlen)
 	utf8 := utf16.Decode(utf16Chars)
 	return string(utf8)
@@ -1331,13 +1408,39 @@ func newWindow(window *callbacks, options []Option) {
 	<-mainWindow.windows
 }
 
-func (w *window) clipboardContext(env *C.JNIEnv) C.jobject {
-	if w.view != 0 && gioView.getContext != nil {
-		if ctx, err := callObjectMethod(env, w.view, gioView.getContext); err == nil && ctx != 0 {
-			return ctx
-		}
+func (w *window) clipboardJNI(env *C.JNIEnv) androidClipboardJNI[C.jobject] {
+	return androidClipboardJNI[C.jobject]{
+		hasView: func() bool {
+			return w.view != 0 && gioView.getContext != nil
+		},
+		getContext: func() (C.jobject, error) {
+			return callObjectMethod(env, w.view, gioView.getContext)
+		},
+		appContext: func() C.jobject {
+			return android.appCtx
+		},
+		isZero: func(obj C.jobject) bool {
+			return obj == 0
+		},
+		newString: func(text string) (C.jobject, error) {
+			s := javaString(env, text)
+			return C.jobject(s), exception(env)
+		},
+		goString: func(obj C.jobject) string {
+			return goString(env, C.jstring(obj))
+		},
+		write: func(ctx, str C.jobject) error {
+			return callStaticVoidMethod(env, android.gioCls, android.mwriteClipboard,
+				jvalue(ctx), jvalue(str))
+		},
+		read: func(ctx C.jobject) (C.jobject, error) {
+			return callStaticObjectMethod(env, android.gioCls, android.mreadClipboard,
+				jvalue(ctx))
+		},
+		deleteRef: func(obj C.jobject) {
+			deleteLocalRef(env, obj)
+		},
 	}
-	return android.appCtx
 }
 
 func (w *window) WriteClipboard(mime string, s []byte) {
@@ -1345,22 +1448,16 @@ func (w *window) WriteClipboard(mime string, s []byte) {
 	// Run on the Android main Looper with the foreground Activity context when
 	// available; background JNI threads without a Looper fail in ClipboardManager.
 	runOnMain(func(env *C.JNIEnv) {
-		ctx := w.clipboardContext(env)
-		jstr := javaString(env, text)
-		callStaticVoidMethod(env, android.gioCls, android.mwriteClipboard,
-			jvalue(ctx), jvalue(jstr))
+		_ = androidWriteClipboard(w.clipboardJNI(env), text)
 	})
 }
 
 func (w *window) ReadClipboard() {
 	runOnMain(func(env *C.JNIEnv) {
-		ctx := w.clipboardContext(env)
-		c, err := callStaticObjectMethod(env, android.gioCls, android.mreadClipboard,
-			jvalue(ctx))
-		if err != nil {
+		content, ok := androidReadClipboard(w.clipboardJNI(env))
+		if !ok {
 			return
 		}
-		content := goString(env, C.jstring(c))
 		w.processEvent(transfer.DataEvent{
 			Type: "application/text",
 			Open: func() io.ReadCloser {
@@ -1491,26 +1588,28 @@ func setNavigationColor(env *C.JNIEnv, view C.jobject, color color.NRGBA) {
 	)
 }
 
+func wakeupMainThread() {
+	jvm := javaVM()
+	if jvm == nil {
+		return
+	}
+	runInJVM(jvm, func(env *C.JNIEnv) {
+		callStaticVoidMethod(env, android.gioCls, android.mwakeupMainThread)
+	})
+}
+
 // runOnMain runs a function on the Java main thread.
 func runOnMain(f func(env *C.JNIEnv)) {
-	go func() {
-		mainFuncs <- f
-		runInJVM(javaVM(), func(env *C.JNIEnv) {
-			callStaticVoidMethod(env, android.gioCls, android.mwakeupMainThread)
-		})
-	}()
+	mainQueue.enqueue(f)
 }
 
 //export Java_org_gioui_Gio_scheduleMainFuncs
 func Java_org_gioui_Gio_scheduleMainFuncs(env *C.JNIEnv, cls C.jclass) {
-	for {
-		select {
-		case f := <-mainFuncs:
+	mainQueue.drain(func(f func(env *C.JNIEnv)) {
+		withLocalFrame(env, 16, func() {
 			f(env)
-		default:
-			return
-		}
-	}
+		})
+	})
 }
 
 func (AndroidViewEvent) implementsViewEvent() {}

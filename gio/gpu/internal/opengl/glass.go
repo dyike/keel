@@ -214,6 +214,28 @@ type glassPass struct {
 	texH int
 }
 
+func (g *glassPass) trimScratch() {
+	if g.texA != nil {
+		g.texA.Release()
+		g.texA = nil
+	}
+	if g.texB != nil {
+		g.texB.Release()
+		g.texB = nil
+	}
+	g.texW, g.texH = 0, 0
+}
+
+// TrimScratch frees rebuildable OpenGL scratch FBOs (Liquid Glass blur targets
+// and emulated sRGB FBO) while keeping compiled shader programs alive.
+func (b *Backend) TrimScratch() {
+	b.glass.trimScratch()
+	if b.sRGBFBO != nil {
+		b.sRGBFBO.Release()
+		b.sRGBFBO = nil
+	}
+}
+
 func (g *glassPass) release(b *Backend) {
 	if g.texA != nil {
 		g.texA.Release()

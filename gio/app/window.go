@@ -141,6 +141,7 @@ func (w *Window) validateAndProcess(size image.Point, sync bool, frame *op.Ops, 
 		}
 	}
 	defer signal()
+	retries := 0
 	for {
 		if w.gpu == nil && !w.nocontext {
 			var err error
@@ -160,7 +161,8 @@ func (w *Window) validateAndProcess(size image.Point, sync bool, frame *op.Ops, 
 					return nil
 				}
 				w.destroyGPU()
-				if errors.Is(err, gpu.ErrDeviceLost) {
+				if errors.Is(err, gpu.ErrDeviceLost) && retries < 2 {
+					retries++
 					continue
 				}
 				return err
@@ -169,6 +171,11 @@ func (w *Window) validateAndProcess(size image.Point, sync bool, frame *op.Ops, 
 		if w.ctx != nil {
 			if err := w.ctx.Lock(); err != nil {
 				w.destroyGPU()
+				if errors.Is(err, gpu.ErrDeviceLost) && retries < 2 {
+					retries++
+					sync = true
+					continue
+				}
 				return err
 			}
 		}
@@ -637,11 +644,35 @@ func (c *callbacks) ActionAt(p f32.Point) (system.Action, bool) {
 	return c.w.queue.ActionAt(p)
 }
 
+func (c *callbacks) TrimGPU() {
+	w := c.w
+	if w.gpu == nil || w.ctx == nil {
+		return
+	}
+	if err := w.ctx.Lock(); err != nil {
+		return
+	}
+	if t, ok := w.gpu.(interface{ Trim() }); ok {
+		t.Trim()
+	}
+	w.ctx.Unlock()
+}
+
+func (c *callbacks) ReleaseSurface() {
+	c.TrimGPU()
+	if s, ok := c.w.ctx.(interface{ ReleaseSurface() }); ok {
+		s.ReleaseSurface()
+	}
+}
+
 func (w *Window) destroyGPU() {
 	if w.gpu != nil {
-		w.ctx.Lock()
-		w.gpu.Release()
-		w.ctx.Unlock()
+		if w.ctx != nil {
+			if err := w.ctx.Lock(); err == nil {
+				w.gpu.Release()
+				w.ctx.Unlock()
+			}
+		}
 		w.gpu = nil
 	}
 	if w.ctx != nil {
@@ -806,10 +837,17 @@ func (w *Window) processEvent(e event.Event) bool {
 		w.coalesced.closing = e2
 	case ViewEvent:
 		if !e2.Valid() && w.gpu != nil {
-			w.ctx.Lock()
-			w.gpu.Release()
-			w.gpu = nil
-			w.ctx.Unlock()
+			if w.ctx != nil {
+				if err := w.ctx.Lock(); err == nil {
+					w.gpu.Release()
+					w.ctx.Unlock()
+					w.gpu = nil
+				} else {
+					w.destroyGPU()
+				}
+			} else {
+				w.gpu = nil
+			}
 		}
 		w.coalesced.view = &e2
 	case ConfigEvent:

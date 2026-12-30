@@ -33,12 +33,22 @@ func (c *androidContext) Release() {
 	}
 }
 
+func (c *androidContext) ReleaseSurface() {
+	c.eglSurf = 0
+	if c.Context != nil {
+		c.Context.ReleaseSurface()
+	}
+}
+
 func (c *androidContext) Refresh() error {
-	c.Context.ReleaseSurface()
+	c.ReleaseSurface()
+	win, _, _ := c.win.nativeWindow()
+	if win == nil {
+		return errOutOfDate
+	}
 	if err := c.win.setVisual(c.Context.VisualID()); err != nil {
 		return err
 	}
-	win, _, _ := c.win.nativeWindow()
 	c.eglSurf = egl.NativeWindowType(uintptr(unsafe.Pointer(win)))
 	return nil
 }
