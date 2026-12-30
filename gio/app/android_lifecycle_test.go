@@ -21,8 +21,8 @@ type stubRecoverCtx struct {
 	lockCalls       int
 }
 
-func (c *stubRecoverCtx) API() gpu.API                             { return nil }
-func (c *stubRecoverCtx) RenderTarget() (gpu.RenderTarget, error)  { return nil, nil }
+func (c *stubRecoverCtx) API() gpu.API                            { return nil }
+func (c *stubRecoverCtx) RenderTarget() (gpu.RenderTarget, error) { return nil, nil }
 func (c *stubRecoverCtx) Present() error {
 	if len(c.presentErrs) > 0 {
 		err := c.presentErrs[0]

@@ -967,24 +967,61 @@ func (w *window) draw(env *C.JNIEnv, sync bool) {
 	}
 }
 
+type jvmTask struct {
+	fn   func(*C.JNIEnv)
+	done chan struct{}
+}
+
+var (
+	jvmWorkerOnce sync.Once
+	jvmWorkerCh   chan jvmTask
+)
+
+// startJVMWorker attaches one persistent OS thread to the Android JVM so
+// background Go goroutines (wakeups, animations, clipboard) reuse a single
+// JNIEnv instead of creating and destroying an ART peer thread on every call.
+func startJVMWorker(jvm *C.JavaVM) {
+	jvmWorkerCh = make(chan jvmTask, 8)
+	go func() {
+		runtime.LockOSThread()
+		var env *C.JNIEnv
+		if res := C.jni_GetEnv(jvm, &env, C.JNI_VERSION_1_6); res != C.JNI_OK {
+			if res != C.JNI_EDETACHED {
+				panic(fmt.Errorf("JNI GetEnv failed with error %d", res))
+			}
+			if C.jni_AttachCurrentThread(jvm, &env, nil) != C.JNI_OK {
+				panic(errors.New("runInJVM: AttachCurrentThread failed"))
+			}
+		}
+		for task := range jvmWorkerCh {
+			withLocalFrame(env, 16, func() {
+				task.fn(env)
+			})
+			close(task.done)
+		}
+	}()
+}
+
 func runInJVM(jvm *C.JavaVM, f func(env *C.JNIEnv)) {
 	if jvm == nil {
 		panic("nil JVM")
 	}
 	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
 	var env *C.JNIEnv
-	if res := C.jni_GetEnv(jvm, &env, C.JNI_VERSION_1_6); res != C.JNI_OK {
-		if res != C.JNI_EDETACHED {
-			panic(fmt.Errorf("JNI GetEnv failed with error %d", res))
-		}
-		if C.jni_AttachCurrentThread(jvm, &env, nil) != C.JNI_OK {
-			panic(errors.New("runInJVM: AttachCurrentThread failed"))
-		}
-		defer C.jni_DetachCurrentThread(jvm)
+	res := C.jni_GetEnv(jvm, &env, C.JNI_VERSION_1_6)
+	if res == C.JNI_OK {
+		defer runtime.UnlockOSThread()
+		f(env)
+		return
 	}
-
-	f(env)
+	runtime.UnlockOSThread()
+	if res != C.JNI_EDETACHED {
+		panic(fmt.Errorf("JNI GetEnv failed with error %d", res))
+	}
+	jvmWorkerOnce.Do(func() { startJVMWorker(jvm) })
+	done := make(chan struct{})
+	jvmWorkerCh <- jvmTask{fn: f, done: done}
+	<-done
 }
 
 func convertKeyCode(code C.jint) (key.Name, bool) {

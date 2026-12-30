@@ -44,6 +44,30 @@ the prefixes above (see [docs/single-module.md](../docs/single-module.md)).
 
 ## Patches
 
+- `gio/app`, `gio/internal/egl`, `gio/gpu`, `internal/gogio` (Android): fix
+  Android UI-thread deadlock on same-process Activity recreation by signaling
+  `mainWindow.windows` only on initial window creation (`!ok`) and re-applying
+  Activity bar/mode config on attach; release EGL surfaces and trim GPU caches
+  before calling `ANativeWindow_release` in `onSurfaceDestroyed`/`detach` and
+  on `onStopView`; map `EGL_BAD_SURFACE`/`EGL_BAD_NATIVE_WINDOW`/`EGL_CONTEXT_LOST`
+  to `gpu.ErrDeviceLost` with bounded `Lock` recovery; add OpenGL ES
+  `TrimScratch()` for Liquid Glass / sRGB FBOs; reuse one persistent attached
+  JVM worker thread in `runInJVM` to eliminate ART thread attach/detach churn;
+  and expand `GioActivity` `android:configChanges` to cover `uiMode`, `density`,
+  `fontScale`, `locale`, `layoutDirection`, `keyboard`, and `navigation`.
+  Covered by `gio/app/android_lifecycle_test.go`.
+
+- `gio/app` (Android): dispatch main-thread tasks (`runOnMain` /
+  `scheduleMainFuncs`) through a mutex-protected FIFO queue
+  (`androidMainQueue` in `gio/app/android_clipboard.go`) with coalesced
+  `wakeupMainThread` notifications and per-callback JNI local frames
+  (`PushLocalFrame`/`PopLocalFrame`), instead of spawning racing goroutines
+  over a 1-slot channel; explicitly release JNI local references (`DeleteLocalRef`)
+  for clipboard contexts, `jstring` allocations, and exceptions while preserving
+  the global `appCtx` fallback, and release `GetStringChars` buffers in
+  `goString` (`ReleaseStringChars`). Covered by
+  `gio/app/android_clipboard_test.go`.
+
 - `gio/app` (Android, iOS): keep Android's IME input connection alive when a
   held backspace delivers `DEL` key events instead of `deleteSurroundingText`
   (`androidRestartInput` in `gio/app/ime.go`, used by `os_android.go` and

@@ -28,6 +28,26 @@ Keel 自带它绘制界面所用的库的副本，这样可以直接修复和优
 
 ## 补丁
 
+- `gio/app`、`gio/internal/egl`、`gio/gpu`、`internal/gogio`（Android）：修复同进程重建
+  `GioActivity` 时主线程卡死（仅在首次创建窗口 `!ok` 时写入 `mainWindow.windows`，重建时
+  重置并重新应用状态栏/导航栏与显示模式）；在 `onSurfaceDestroyed`/`detach` 释放
+  `ANativeWindow` 前先销毁 EGL surface 并触发 `TrimGPU()`，退后台 `onStopView` 同步裁剪
+  GPU 缓存；将 `EGL_BAD_SURFACE`/`EGL_BAD_NATIVE_WINDOW`/`EGL_CONTEXT_LOST` 映射为
+  `gpu.ErrDeviceLost` 并在 `Lock()` 中支持限次重建恢复；为 OpenGL ES 后端增加
+  `TrimScratch()` 释放液态玻璃与 sRGB scratch FBO；`runInJVM` 复用单个常驻已挂载的
+  JVM 工作线程避免 ART 线程反复挂/卸抖动；`AndroidManifest.xml` 的 `configChanges` 补全
+  `uiMode|density|fontScale|locale|layoutDirection|keyboard|navigation`。测试见
+  `gio/app/android_lifecycle_test.go`。
+
+- `gio/app`（Android）：将 `runOnMain` / `scheduleMainFuncs` 改为基于互斥锁的
+  严格 FIFO 队列（`gio/app/android_clipboard.go` 中的 `androidMainQueue`），
+  合并多余的 `wakeupMainThread` 唤醒并为每次主线程回调包裹独立 JNI 局部引用帧
+  （`PushLocalFrame`/`PopLocalFrame`），消除原 1 槽通道加每调用起协程导致的乱序
+  竞态与阻塞；同时在 Android 剪贴板读写与异常处理中显式释放 JNI 局部引用
+  （`DeleteLocalRef`），区分视图局部 `Context` 与全局 `appCtx` 回退避免误删全局引用，
+  并在 `goString` 中配对调用 `ReleaseStringChars` 释放字符串缓冲区。测试见
+  `gio/app/android_clipboard_test.go`。
+
 - `gio/app`（Android、iOS）：当 Android 软键盘长按退格发送 `DEL` 按键事件而非
   `deleteSurroundingText` 时，不再对纯退格删除重启输入法连接（`gio/app/ime.go`
   中的 `androidRestartInput`，供 `os_android.go` 调用，测试见
