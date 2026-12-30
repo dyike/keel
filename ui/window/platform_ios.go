@@ -22,11 +22,11 @@ const (
 )
 
 var (
-	iosPlatformOnce     sync.Once
-	iosUIImagePNGFn     func(img uintptr) uintptr
-	iosUIImageJPEGFn    func(img uintptr, quality float64) uintptr
-	iosMsgConfigPtWtFn  func(cls, s uintptr, pointSize float64, weight int64) uintptr
-	iosMsgScaleF64Fn    func(id, s uintptr) float64
+	iosPlatformOnce    sync.Once
+	iosUIImagePNGFn    func(img uintptr) uintptr
+	iosUIImageJPEGFn   func(img uintptr, quality float64) uintptr
+	iosMsgConfigPtWtFn func(cls, s uintptr, pointSize float64, weight int64) uintptr
+	iosMsgScaleF64Fn   func(id, s uintptr) float64
 )
 
 func initIOSPlatformFuncs() {
