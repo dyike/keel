@@ -1,6 +1,10 @@
 package theme
 
-import "testing"
+import (
+	"testing"
+
+	"golang.org/x/image/font/gofont/goregular"
+)
 
 func TestPickPreferredCJKIndex(t *testing.T) {
 	androidTTC := []string{
@@ -26,5 +30,18 @@ func TestPickPreferredCJKIndex(t *testing.T) {
 	}
 	if got := pickPreferredCJKIndex(nil); got != -1 {
 		t.Fatalf("empty input should return -1, got %d", got)
+	}
+}
+
+func TestLoadSinglePlatformCJKFaceLoadsRealFont(t *testing.T) {
+	faces := loadSinglePlatformCJKFace(goregular.TTF, "goregular.ttf")
+	if len(faces) != 1 {
+		t.Fatalf("loadSinglePlatformCJKFace returned %d faces, want 1", len(faces))
+	}
+	if faces[0].Font.Typeface == "" {
+		t.Fatalf("expected non-empty typeface, got %+v", faces[0].Font)
+	}
+	if faces[0].Face.Face() == nil {
+		t.Fatalf("expected lazy Face() to parse successfully")
 	}
 }

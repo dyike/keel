@@ -43,28 +43,17 @@ func loadSinglePlatformCJKFace(data []byte, path string) []font.FontFace {
 	}
 	descs := make([]font.Font, len(lds))
 	families := make([]string, len(lds))
-	valid := make([]bool, len(lds))
+	var buf []byte
 	for i, ld := range lds {
-		desc, err := gotext.Describe(ld, nil)
-		if err != nil {
-			continue
-		}
+		var desc gotext.Description
+		desc, buf = gotext.Describe(ld, buf)
 		f := opentype.DescriptionToFont(desc)
 		descs[i] = f
 		families[i] = string(f.Typeface)
-		valid[i] = true
 	}
 	idx := pickPreferredCJKIndex(families)
-	if idx < 0 || !valid[idx] {
-		for i, ok := range valid {
-			if ok {
-				idx = i
-				break
-			}
-		}
-	}
-	if idx < 0 || !valid[idx] {
-		return nil
+	if idx < 0 || idx >= len(lds) {
+		idx = 0
 	}
 	return []font.FontFace{{
 		Font: descs[idx],
