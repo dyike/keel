@@ -35,6 +35,7 @@ var (
 	msgF64F64              func(id, sel uintptr, v float64) float64
 	msgPointID             func(id, sel, view uintptr) nsPoint
 	msgEdgeInsets          func(id, sel uintptr) uiEdgeInsets
+	msgEdgeInsetsID        func(id, sel, arg uintptr) uiEdgeInsets
 	msgSetEdgeInsets       func(id, sel uintptr, insets uiEdgeInsets)
 	msgConvertRectFromView func(id, sel uintptr, r nsRect, view uintptr) nsRect
 )
@@ -51,6 +52,15 @@ var (
 	selSetLayoutMargins                = sel("setLayoutMargins:")
 	selLayoutMargins                   = sel("layoutMargins")
 	selSafeAreaInsets                  = sel("safeAreaInsets")
+	selRespondsToSelector              = sel("respondsToSelector:")
+	selViewSafeAreaInsetsDidChange     = sel("viewSafeAreaInsetsDidChange")
+	selSafeAreaLayoutRegionCornerAdapt = sel("safeAreaLayoutRegionWithCornerAdaptation:")
+	selEdgeInsetsForLayoutRegion       = sel("edgeInsetsForLayoutRegion:")
+	selReservedRegionsOfKind           = sel("reservedRegionsOfKind:")
+	selOcclusionRegionKind             = sel("occlusionRegionKind")
+	selIsActive                        = sel("isActive")
+	selCurrentDevice                   = sel("currentDevice")
+	selUserInterfaceIdiom              = sel("userInterfaceIdiom")
 	selSetMultipleTouchEnabled         = sel("setMultipleTouchEnabled:")
 	selSetPreservesSuperviewLayoutMarg = sel("setPreservesSuperviewLayoutMargins:")
 	selSetNeedsLayout                  = sel("setNeedsLayout")
@@ -66,6 +76,7 @@ var (
 	selRemoveObserver                  = sel("removeObserver:")
 	selRemoveObserverNameObject        = sel("removeObserver:name:object:")
 	selIsFirstResponder                = sel("isFirstResponder")
+	selEndEditing                      = sel("endEditing:")
 	selAllObjects                      = sel("allObjects")
 	selCoalescedTouchesForTouch        = sel("coalescedTouchesForTouch:")
 	selLocationInView                  = sel("locationInView:")
@@ -119,10 +130,13 @@ var (
 )
 
 const (
-	uiTextAutocorrectionTypeNo   = 1
-	uiTextAutocapitalizationNone = 0
-	uiTextSmartQuotesTypeNo      = 1
-	uiTextSmartDashesTypeNo      = 1
+	uiTextAutocorrectionTypeNo               = 1
+	uiTextAutocapitalizationNone             = 0
+	uiTextSmartQuotesTypeNo                  = 1
+	uiTextSmartDashesTypeNo                  = 1
+	uiViewLayoutRegionAdaptivityAxisVertical = 2
+	uiUserInterfaceIdiomPad                  = 1
+	ipadWindowControlsMinTopInset            = 34.0
 )
 
 var (
@@ -131,14 +145,17 @@ var (
 	classGioView           uintptr
 	classGioKeyboardView   uintptr
 
-	classUIView        uintptr
-	classUIWindow      uintptr
-	classUIScreen      uintptr
-	classUIPasteboard  uintptr
-	classUIKeyCommand  uintptr
-	classUIFontMetrics uintptr
-	classCADisplayLink uintptr
-	classNSRunLoop     uintptr
+	classUIView                   uintptr
+	classUIWindow                 uintptr
+	classUIScreen                 uintptr
+	classUIDevice                 uintptr
+	classUIPasteboard             uintptr
+	classUIKeyCommand             uintptr
+	classUIFontMetrics            uintptr
+	classUIViewLayoutRegion       uintptr
+	classUIViewReservedRegionKind uintptr
+	classCADisplayLink            uintptr
+	classNSRunLoop                uintptr
 
 	// UIKit notification and key constants.
 	uiKeyboardWillShowNotification        uintptr
@@ -322,6 +339,7 @@ func loadPlatformRuntime() error {
 	purego.RegisterFunc(&msgPointID, rt.msg)
 	purego.RegisterFunc(&msgSetEdgeInsets, rt.msg)
 	purego.RegisterFunc(&msgEdgeInsets, rt.msgStret)
+	purego.RegisterFunc(&msgEdgeInsetsID, rt.msgStret)
 	purego.RegisterFunc(&msgConvertRectFromView, rt.msgStret)
 
 	for _, c := range []struct {
@@ -331,6 +349,7 @@ func loadPlatformRuntime() error {
 		{&classUIView, "UIView"},
 		{&classUIWindow, "UIWindow"},
 		{&classUIScreen, "UIScreen"},
+		{&classUIDevice, "UIDevice"},
 		{&classUIPasteboard, "UIPasteboard"},
 		{&classUIKeyCommand, "UIKeyCommand"},
 		{&classCADisplayLink, "CADisplayLink"},
@@ -339,6 +358,8 @@ func loadPlatformRuntime() error {
 		*c.addr = class(c.name)
 	}
 	classUIFontMetrics = uintptr(objc.GetClass("UIFontMetrics"))
+	classUIViewLayoutRegion = uintptr(objc.GetClass("UIViewLayoutRegion"))
+	classUIViewReservedRegionKind = uintptr(objc.GetClass("UIViewReservedRegionKind"))
 
 	for _, c := range []struct {
 		addr *uintptr
@@ -523,6 +544,14 @@ func iosViewControllerMethods() []objc.MethodDef {
 			msgSetRect(view, selSetFrame, frame)
 			if w := windowOf(view); w != nil {
 				w.draw(true)
+			}
+		}},
+		{Cmd: objc.SEL(selViewSafeAreaInsetsDidChange), Fn: func(self objc.ID, _ objc.SEL) {
+			sendSuper(uintptr(self), classGioViewController, selViewSafeAreaInsetsDidChange)
+			if view := controllerDrawView(uintptr(self)); view != 0 {
+				if w := windowOf(view); w != nil {
+					w.draw(true)
+				}
 			}
 		}},
 		{Cmd: objc.SEL(selDidReceiveMemoryWarning), Fn: func(self objc.ID, _ objc.SEL) {
@@ -785,6 +814,79 @@ func iosKeyboardViewMethods() []objc.MethodDef {
 	}
 }
 
+func isPadWindowed(view uintptr) bool {
+	if classUIDevice == 0 {
+		return false
+	}
+	dev := send(classUIDevice, selCurrentDevice)
+	if dev == 0 || send(dev, selUserInterfaceIdiom) != uiUserInterfaceIdiomPad {
+		return false
+	}
+	win := send(view, selWindow)
+	if win == 0 {
+		return false
+	}
+	scr := send(win, selScreen)
+	if scr == 0 {
+		return false
+	}
+	wb := msgRect(win, selBounds).Size
+	sb := msgRect(scr, selBounds).Size
+	if wb.X <= 0 || wb.Y <= 0 || sb.X <= 0 || sb.Y <= 0 {
+		return false
+	}
+	wMin, wMax := min(wb.X, wb.Y), max(wb.X, wb.Y)
+	sMin, sMax := min(sb.X, sb.Y), max(sb.X, sb.Y)
+	return wMin < sMin-1 || wMax < sMax-1
+}
+
+func effectiveSafeAreaInsets(view uintptr) uiEdgeInsets {
+	insets := msgEdgeInsets(view, selSafeAreaInsets)
+
+	// iPadOS 26+: vertical corner adaptation clears window rounded corners and
+	// floating windowing controls without shrinking horizontal content width.
+	if classUIViewLayoutRegion != 0 && send(view, selRespondsToSelector, selEdgeInsetsForLayoutRegion)&0xff != 0 {
+		if region := send(classUIViewLayoutRegion, selSafeAreaLayoutRegionCornerAdapt, uiViewLayoutRegionAdaptivityAxisVertical); region != 0 {
+			adapted := msgEdgeInsetsID(view, selEdgeInsetsForLayoutRegion, region)
+			if adapted.Top > insets.Top {
+				insets.Top = adapted.Top
+			}
+			if adapted.Bottom > insets.Bottom {
+				insets.Bottom = adapted.Bottom
+			}
+		}
+	}
+
+	// iPadOS 27.1+: active occlusion regions report the exact interactive bounds
+	// (including margins) of floating window controls such as traffic lights.
+	if classUIViewReservedRegionKind != 0 && send(view, selRespondsToSelector, selReservedRegionsOfKind)&0xff != 0 {
+		if kind := send(classUIViewReservedRegionKind, selOcclusionRegionKind); kind != 0 {
+			if regions := send(view, selReservedRegionsOfKind, kind); regions != 0 {
+				n := send(regions, selCount)
+				for i := uintptr(0); i < n; i++ {
+					reg := send(regions, selObjectAtIndex, i)
+					if reg == 0 || send(reg, selIsActive)&0xff == 0 {
+						continue
+					}
+					f := msgRect(reg, selFrame)
+					bottom := f.Origin.Y + f.Size.Y
+					if f.Size.X > 0 && f.Size.Y > 0 && f.Origin.Y < 48 && bottom <= 96 && bottom > insets.Top {
+						insets.Top = bottom
+					}
+				}
+			}
+		}
+	}
+
+	// Fallback for iPadOS 26.x windowed mode where safeAreaInsets.top is 0 and
+	// corner adaptation alone may only account for window corner radius.
+	if insets.Top < ipadWindowControlsMinTopInset && isPadWindowed(view) {
+		insets.Top = ipadWindowControlsMinTopInset
+	}
+
+	return insets
+}
+
 func viewDrawParams(view uintptr) iosDrawParams {
 	var p iosDrawParams
 	withPool(func() {
@@ -798,7 +900,7 @@ func viewDrawParams(view uintptr) iosDrawParams {
 			if metrics := send(classUIFontMetrics, selDefaultMetrics); metrics != 0 {
 				p.sdpi = msgF64F64(metrics, selScaledValueForValue, p.sdpi)
 			}
-			insets = msgEdgeInsets(view, selSafeAreaInsets)
+			insets = effectiveSafeAreaInsets(view)
 		}
 		bounds := msgRect(view, selBounds)
 		p.width = bounds.Size.X * scale
@@ -836,15 +938,19 @@ func showTextInput(view uintptr) {
 
 func hideTextInput(view uintptr) {
 	withPool(func() {
-		if send(view, selIsFirstResponder)&0xff != 0 {
-			send(view, selResignFirstResponder)
-		}
 		if input := associated(view, iosKeyboardAssocKey()); input != 0 {
 			deleteIOSKeyboardEditor(input)
 			send(input, selSetDelegate, 0)
 			send(input, selResignFirstResponder)
 			send(input, selRemoveFromSuperview)
 			setAssociated(view, iosKeyboardAssocKey(), 0, objcAssociationRetainNonatomic)
+		}
+		if send(view, selIsFirstResponder)&0xff != 0 {
+			send(view, selResignFirstResponder)
+		}
+		send(view, selEndEditing, 1)
+		if win := send(view, selWindow); win != 0 {
+			send(win, selEndEditing, 1)
 		}
 	})
 }
