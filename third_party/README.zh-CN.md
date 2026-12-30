@@ -40,7 +40,9 @@ Keel 自带它绘制界面所用的库的副本，这样可以直接修复和优
   驱动及时回收 `GL mtrack`），并在液态玻璃 scratch FBO 面积超过当前请求 4 倍时按需缩容；
   `runInJVM` 复用单个常驻已挂载的 JVM 工作线程避免 ART 线程反复挂/卸抖动；
   `AndroidManifest.xml` 的 `configChanges` 补全
-  `uiMode|density|fontScale|locale|layoutDirection|keyboard|navigation`。测试见
+  `uiMode|density|fontScale|locale|layoutDirection|keyboard|navigation`；并修复
+  `gio/text/gotext.go` 中 `os.UserCacheDir()` 失败后遗漏 `else` 仍调用
+  `UseSystemFonts` 的上游缺陷。测试见
   `gio/app/android_lifecycle_test.go`。
 
 - `gio/app`（Android）：将 `runOnMain` / `scheduleMainFuncs` 改为基于互斥锁的

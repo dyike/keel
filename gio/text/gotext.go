@@ -266,8 +266,7 @@ func newShaperImpl(systemFonts bool, collection []FontFace, platform bool) *shap
 		if err != nil {
 			shaper.logger.Printf("failed resolving font cache dir: %v", err)
 			shaper.logger.Printf("skipping system font load")
-		}
-		if err := shaper.fontMap.UseSystemFonts(str); err != nil {
+		} else if err := shaper.fontMap.UseSystemFonts(str); err != nil {
 			shaper.logger.Printf("failed loading system fonts: %v", err)
 		}
 	}

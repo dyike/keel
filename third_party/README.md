@@ -59,7 +59,9 @@ the prefixes above (see [docs/single-module.md](../docs/single-module.md)).
   when retained area exceeds 4x the active request; reuse one persistent attached
   JVM worker thread in `runInJVM` to eliminate ART thread attach/detach churn;
   and expand `GioActivity` `android:configChanges` to cover `uiMode`, `density`,
-  `fontScale`, `locale`, `layoutDirection`, `keyboard`, and `navigation`.
+  `fontScale`, `locale`, `layoutDirection`, `keyboard`, and `navigation`; and
+  actually skip `fontMap.UseSystemFonts` in `gio/text/gotext.go` when
+  `os.UserCacheDir()` fails (fixing upstream's missing `else`).
   Covered by `gio/app/android_lifecycle_test.go`.
 
 - `gio/app` (Android): dispatch main-thread tasks (`runOnMain` /

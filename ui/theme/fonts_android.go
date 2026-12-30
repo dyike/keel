@@ -1,18 +1,11 @@
 package theme
 
-import (
-	"bytes"
-
-	"github.com/dyike/keel/gio/font"
-	"github.com/dyike/keel/gio/font/opentype"
-	gotext "github.com/dyike/keel/typesetting/font"
-	ot "github.com/dyike/keel/typesetting/font/opentype"
-)
+import "github.com/dyike/keel/gio/font"
 
 // Gio scans system fonts through os.UserCacheDir, which has no usable default
-// in Android apps. Register the platform's CJK collection lazily so Chinese
-// text works before the first window without eagerly parsing all 10 CJK TTC
-// faces (JP/KR/SC/TC/HK proportional + mono) into Go heap at startup.
+// in Android apps. Load a single Pan-CJK proportional face (preferring
+// Noto Sans CJK SC) from the platform TTC collection instead of all 10
+// regional/mono variants, avoiding ~90% redundant CJK table parsing in Go heap.
 func platformFaces() []font.FontFace {
 	for _, path := range []string{
 		"/system/fonts/NotoSansCJK-Regular.ttc",
@@ -22,23 +15,7 @@ func platformFaces() []font.FontFace {
 		if err != nil {
 			continue
 		}
-		lds, err := ot.NewLoaders(fontBytes{bytes.NewReader(data), data})
-		if err != nil {
-			continue
-		}
-		faces := make([]font.FontFace, 0, len(lds))
-		for index, ld := range lds {
-			desc, err := gotext.Describe(ld, nil)
-			if err != nil {
-				continue
-			}
-			f := opentype.DescriptionToFont(desc)
-			faces = append(faces, font.FontFace{
-				Font: f,
-				Face: &parsedFace{loader: ld, data: data, path: path, index: index},
-			})
-		}
-		if len(faces) > 0 {
+		if faces := loadSinglePlatformCJKFace(data, path); len(faces) > 0 {
 			return faces
 		}
 	}
