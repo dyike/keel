@@ -317,3 +317,116 @@ func TestInputTouchLongPressSurvivesKeyboardResizeAndCancelsOnScroll(t *testing.
 		t.Fatal("scrolling an enclosing container must cancel pending input long-press")
 	}
 }
+
+func TestInputTouchCancelMatchesPointer(t *testing.T) {
+	cases := []struct {
+		name     string
+		activeID pointer.ID
+		ev       pointer.Event
+		want     bool
+	}{
+		{
+			name:     "global synthetic cancel cancels non-zero pointer",
+			activeID: 5,
+			ev:       pointer.Event{Kind: pointer.Cancel},
+			want:     true,
+		},
+		{
+			name:     "matching touch pointer cancels",
+			activeID: 5,
+			ev:       pointer.Event{Kind: pointer.Cancel, Source: pointer.Touch, PointerID: 5},
+			want:     true,
+		},
+		{
+			name:     "unrelated non-zero touch pointer ignored",
+			activeID: 5,
+			ev:       pointer.Event{Kind: pointer.Cancel, Source: pointer.Touch, PointerID: 9},
+			want:     false,
+		},
+		{
+			name:     "explicit touch pointer 0 does not cancel pointer 5",
+			activeID: 5,
+			ev:       pointer.Event{Kind: pointer.Cancel, Source: pointer.Touch, PointerID: 0},
+			want:     false,
+		},
+		{
+			name:     "unrelated non-zero mouse cancel ignored",
+			activeID: 5,
+			ev:       pointer.Event{Kind: pointer.Cancel, Source: pointer.Mouse, PointerID: 9},
+			want:     false,
+		},
+		{
+			name:     "active Android finger 0 ignores pointer 1 cancel",
+			activeID: 0,
+			ev:       pointer.Event{Kind: pointer.Cancel, Source: pointer.Touch, PointerID: 1},
+			want:     false,
+		},
+		{
+			name:     "active Android finger 0 cancels on touch pointer 0 cancel",
+			activeID: 0,
+			ev:       pointer.Event{Kind: pointer.Cancel, Source: pointer.Touch, PointerID: 0},
+			want:     true,
+		},
+		{
+			name:     "active Android finger 0 cancels on global synthetic cancel",
+			activeID: 0,
+			ev:       pointer.Event{Kind: pointer.Cancel},
+			want:     true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := cancelMatchesPointer(tc.ev, tc.activeID); got != tc.want {
+				t.Fatalf("cancelMatchesPointer(%+v, %d) = %v, want %v", tc.ev, tc.activeID, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestInputTouchCancelAndSourceFiltering(t *testing.T) {
+	val := "hello world"
+	h := newTouchTestHarness(ViewFunc(func(*Context) Element {
+		return Div().Pt(80).Px(16).Child(
+			Input().ID("cancel-box").Bind(&val).H(Dp(44)),
+		)
+	}))
+
+	pt := f32.Pt(60, 102)
+
+	// 1. Active touch pointer 0 (Android first finger) must ignore Mouse Move
+	// and Mouse Release with PointerID 0 so it still reaches long-press hold.
+	h.router.Queue(pointer.Event{Kind: pointer.Press, Source: pointer.Touch, PointerID: 0, Position: pt})
+	h.frame()
+	h.router.Queue(
+		pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, PointerID: 0, Position: f32.Pt(120, 102)},
+		pointer.Event{Kind: pointer.Release, Source: pointer.Mouse, PointerID: 0, Position: f32.Pt(120, 102)},
+	)
+	h.frame()
+	h.advance(inputTouchHoldDelay + 20*time.Millisecond)
+	if !h.root.hasTouchOverlay() || !h.root.touchOverlay.hasMag {
+		t.Fatal("touch pointer 0 hold should survive mouse events on pointer 0")
+	}
+
+	// 2. Global pointer.Cancel clears active hold/magnifier and prevents
+	// subsequent Release from opening the floating menu.
+	h.router.Queue(pointer.Event{Kind: pointer.Cancel})
+	h.frame()
+	if h.root.hasTouchOverlay() {
+		t.Fatal("pointer.Cancel did not clear active magnifier")
+	}
+	h.router.Queue(pointer.Event{Kind: pointer.Release, Source: pointer.Touch, PointerID: 0, Position: pt})
+	h.frame()
+	if h.root.hasTouchOverlay() {
+		t.Fatal("cancelled hold must not open touch menu on Release")
+	}
+
+	// 3. Global pointer.Cancel during pending hold aborts delayed activation.
+	h.router.Queue(pointer.Event{Kind: pointer.Press, Source: pointer.Touch, PointerID: 7, Position: pt})
+	h.frame()
+	h.router.Queue(pointer.Event{Kind: pointer.Cancel})
+	h.frame()
+	h.advance(inputTouchHoldDelay + 20*time.Millisecond)
+	if h.root.hasTouchOverlay() {
+		t.Fatal("global synthetic pointer.Cancel must cancel pending hold")
+	}
+}

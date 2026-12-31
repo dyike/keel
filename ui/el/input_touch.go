@@ -24,6 +24,17 @@ import (
 
 const inputTouchHoldDelay = 450 * time.Millisecond
 
+func cancelMatchesPointer(pe pointer.Event, activeID pointer.ID) bool {
+	if pe.PointerID == activeID {
+		return true
+	}
+	// Gio emits synthetic Cancel with PointerID==0 and Source==0 when a scroll
+	// container grabs a gesture or resets a handler; a Cancel carrying a
+	// specific pointer identity (non-zero PointerID or explicit Touch source)
+	// only cancels that pointer.
+	return pe.PointerID == 0 && pe.Source == 0
+}
+
 type inputTouchState struct {
 	tag          uint8
 	lastOrigin   image.Point
@@ -410,7 +421,7 @@ func (e *engine) paintInputTouch(n *Node, st *elemState, boxSize image.Point, in
 			gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(inputTouchHoldDelay)})
 
 		case pointer.Drag:
-			if !touch.pressing || pe.PointerID != touch.ptrID {
+			if pe.Source != pointer.Touch || !touch.pressing || pe.PointerID != touch.ptrID {
 				continue
 			}
 			touch.lastLocal = pe.Position
@@ -445,7 +456,7 @@ func (e *engine) paintInputTouch(n *Node, st *elemState, boxSize image.Point, in
 			touch.scrubFingerRoot = rootPt
 
 		case pointer.Release:
-			if !touch.pressing || pe.PointerID != touch.ptrID {
+			if pe.Source != pointer.Touch || !touch.pressing || pe.PointerID != touch.ptrID {
 				continue
 			}
 			wasHeld := touch.held
@@ -469,7 +480,7 @@ func (e *engine) paintInputTouch(n *Node, st *elemState, boxSize image.Point, in
 			}
 
 		case pointer.Cancel:
-			if touch.pressing {
+			if touch.pressing && cancelMatchesPointer(pe, touch.ptrID) {
 				touch.pressing = false
 				touch.held = false
 				touch.scrubbed = false

@@ -425,6 +425,22 @@ func (r *RootWidget) paintTouchHandlesOverlay(gtx core.C, ov *touchOverlayState)
 			if !ok {
 				continue
 			}
+			if pe.Kind == pointer.Cancel {
+				if ov.handleDragging != 0 && cancelMatchesPointer(pe, ov.handlePtrID) {
+					ov.handleDragging = 0
+					if ov.handleKeepFocus != nil {
+						gtx.Execute(key.FocusCmd{Tag: ov.handleKeepFocus})
+					}
+					if h.OnEnd != nil {
+						fn := h.OnEnd
+						core.Call(gtx, fn)
+					}
+				}
+				continue
+			}
+			if pe.Source != pointer.Touch {
+				continue
+			}
 			pt := pe.Position
 			switch pe.Kind {
 			case pointer.Press:
@@ -468,17 +484,6 @@ func (r *RootWidget) paintTouchHandlesOverlay(gtx core.C, ov *touchOverlayState)
 				}
 			case pointer.Release:
 				if ov.handleDragging != 0 && pe.PointerID == ov.handlePtrID {
-					ov.handleDragging = 0
-					if ov.handleKeepFocus != nil {
-						gtx.Execute(key.FocusCmd{Tag: ov.handleKeepFocus})
-					}
-					if h.OnEnd != nil {
-						fn := h.OnEnd
-						core.Call(gtx, fn)
-					}
-				}
-			case pointer.Cancel:
-				if ov.handleDragging != 0 {
 					ov.handleDragging = 0
 					if ov.handleKeepFocus != nil {
 						gtx.Execute(key.FocusCmd{Tag: ov.handleKeepFocus})
@@ -769,7 +774,7 @@ func (r *RootWidget) paintTouchPill(gtx core.C, maxSize image.Point, ov *touchOv
 			if !ok {
 				break
 			}
-			if pe, ok := ev.(pointer.Event); ok && (pe.Kind == pointer.Press || pe.Kind == pointer.Release) && ov.pillKeepFocus != nil {
+			if pe, ok := ev.(pointer.Event); ok && pe.Source == pointer.Touch && (pe.Kind == pointer.Press || pe.Kind == pointer.Release) && ov.pillKeepFocus != nil {
 				gtx.Execute(key.FocusCmd{Tag: ov.pillKeepFocus})
 				if ov.pillKeepIME {
 					gtx.Execute(key.SoftKeyboardCmd{Show: true})
@@ -818,6 +823,15 @@ func (r *RootWidget) paintTouchPill(gtx core.C, maxSize image.Point, ov *touchOv
 				if !ok {
 					continue
 				}
+				if pe.Kind == pointer.Cancel {
+					if btn.pressed && cancelMatchesPointer(pe, btn.ptrID) {
+						btn.pressed = false
+					}
+					continue
+				}
+				if pe.Source != pointer.Touch {
+					continue
+				}
 				switch pe.Kind {
 				case pointer.Press:
 					btn.pressed = true
@@ -844,8 +858,6 @@ func (r *RootWidget) paintTouchPill(gtx core.C, maxSize image.Point, ov *touchOv
 						fn := it.OnClick
 						core.Call(gtx, fn)
 					}
-				case pointer.Cancel:
-					btn.pressed = false
 				}
 			}
 		}
