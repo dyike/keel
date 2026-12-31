@@ -101,32 +101,30 @@ func iosUIImageJPEG(img objc.ID, quality float64) []byte {
 }
 
 func platformIsTablet() bool {
-	pool := objc.ID(objc.GetClass("NSAutoreleasePool")).Send(sel("new"))
-	defer pool.Send(sel("drain"))
-	cls := objc.GetClass("UIDevice")
-	if cls == 0 {
-		return false
-	}
-	dev := objc.ID(cls).Send(sel("currentDevice"))
-	if dev == 0 {
-		return false
-	}
-	return int64(dev.Send(sel("userInterfaceIdiom"))) == uiUserInterfaceIdiomPad
+	var tablet bool
+	withAutoreleasePool(func() {
+		dev := objc.ID(objc.GetClass("UIDevice")).Send(sel("currentDevice"))
+		tablet = dev != 0 && int64(dev.Send(sel("userInterfaceIdiom"))) == uiUserInterfaceIdiomPad
+	})
+	return tablet
 }
 
 func platformSyncLocalTimezone() {
-	pool := objc.ID(objc.GetClass("NSAutoreleasePool")).Send(sel("new"))
-	defer pool.Send(sel("drain"))
-	cls := objc.GetClass("NSTimeZone")
-	if cls == 0 {
+	var name string
+	var offset int
+	var found bool
+	withAutoreleasePool(func() {
+		tz := objc.ID(objc.GetClass("NSTimeZone")).Send(sel("localTimeZone"))
+		if tz == 0 {
+			return
+		}
+		name = iosGoString(tz.Send(sel("name")))
+		offset = int(int64(tz.Send(sel("secondsFromGMT"))))
+		found = true
+	})
+	if !found {
 		return
 	}
-	tz := objc.ID(cls).Send(sel("localTimeZone"))
-	if tz == 0 {
-		return
-	}
-	name := iosGoString(tz.Send(sel("name")))
-	offset := int(int64(tz.Send(sel("secondsFromGMT"))))
 	loc, err := time.LoadLocation(name)
 	if name == "" || err != nil {
 		loc = time.FixedZone(name, offset)
@@ -139,37 +137,11 @@ func platformSystemSymbol(name string, pixels int) (image.Image, bool) {
 	if iosMsgConfigPtWtFn == nil || iosUIImagePNGFn == nil {
 		return nil, false
 	}
-	pool := objc.ID(objc.GetClass("NSAutoreleasePool")).Send(sel("new"))
-	defer pool.Send(sel("drain"))
 
-	cfgCls := objc.GetClass("UIImageSymbolConfiguration")
-	imgCls := objc.GetClass("UIImage")
-	if cfgCls == 0 || imgCls == 0 {
-		return nil, false
-	}
-
-	scale := float64(2)
-	if scrCls := objc.GetClass("UIScreen"); scrCls != 0 && iosMsgScaleF64Fn != nil {
-		if scr := objc.ID(scrCls).Send(sel("mainScreen")); scr != 0 {
-			if s := iosMsgScaleF64Fn(uintptr(scr), uintptr(sel("scale"))); s >= 1 {
-				scale = s
-			}
-		}
-	}
-	ptSize := float64(pixels) / scale
-	if ptSize < 8 {
-		ptSize = 8
-	}
-
-	cfg := objc.ID(iosMsgConfigPtWtFn(uintptr(cfgCls), uintptr(sel("configurationWithPointSize:weight:")), ptSize, uiImageSymbolWeightRegular))
-	if cfg == 0 {
-		return nil, false
-	}
-	sym := objc.ID(imgCls).Send(sel("systemImageNamed:withConfiguration:"), nsString(name), cfg)
-	if sym == 0 {
-		return nil, false
-	}
-	raw := iosUIImagePNG(sym)
+	var raw []byte
+	withAutoreleasePool(func() {
+		raw = iosSystemSymbolPNG(name, pixels)
+	})
 	if len(raw) == 0 {
 		return nil, false
 	}
@@ -188,4 +160,35 @@ func platformSystemSymbol(name string, pixels int) (image.Image, bool) {
 	offX, offY := (side-w)/2, (side-h)/2
 	draw.Draw(dst, image.Rect(offX, offY, offX+w, offY+h), src, b.Min, draw.Src)
 	return dst, true
+}
+
+func iosSystemSymbolPNG(name string, pixels int) []byte {
+	cfgCls := objc.GetClass("UIImageSymbolConfiguration")
+	imgCls := objc.GetClass("UIImage")
+	if cfgCls == 0 || imgCls == 0 {
+		return nil
+	}
+
+	scale := float64(2)
+	if scrCls := objc.GetClass("UIScreen"); scrCls != 0 && iosMsgScaleF64Fn != nil {
+		if scr := objc.ID(scrCls).Send(sel("mainScreen")); scr != 0 {
+			if s := iosMsgScaleF64Fn(uintptr(scr), uintptr(sel("scale"))); s >= 1 {
+				scale = s
+			}
+		}
+	}
+	ptSize := float64(pixels) / scale
+	if ptSize < 8 {
+		ptSize = 8
+	}
+
+	cfg := objc.ID(iosMsgConfigPtWtFn(uintptr(cfgCls), uintptr(sel("configurationWithPointSize:weight:")), ptSize, uiImageSymbolWeightRegular))
+	if cfg == 0 {
+		return nil
+	}
+	sym := objc.ID(imgCls).Send(sel("systemImageNamed:withConfiguration:"), nsString(name), cfg)
+	if sym == 0 {
+		return nil
+	}
+	return iosUIImagePNG(sym)
 }
