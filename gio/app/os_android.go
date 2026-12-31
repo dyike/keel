@@ -246,10 +246,13 @@ var android struct {
 	appCtx C.jobject
 	// gioCls is the class of the Gio class.
 	gioCls C.jclass
+	// filePickerCls is the class of the GioFilePicker class.
+	filePickerCls C.jclass
 
 	mwriteClipboard   C.jmethodID
 	mreadClipboard    C.jmethodID
 	mwakeupMainThread C.jmethodID
+	mpickFiles        C.jmethodID
 
 	// android.view.accessibility.AccessibilityNodeInfo class.
 	accessibilityNodeInfo struct {
@@ -310,6 +313,8 @@ var mainWindow = newWindowRendezvous()
 var mainQueue = androidMainQueue[*C.JNIEnv]{
 	wake: wakeupMainThread,
 }
+
+var androidFilePicker androidFilePickerRegistry
 
 var (
 	dataPath string
@@ -451,6 +456,16 @@ func initJVM(env *C.JNIEnv, gio C.jclass, ctx C.jobject) {
 	android.mreadClipboard = getStaticMethodID(env, gio, "readClipboard", "(Landroid/content/Context;)Ljava/lang/String;")
 	android.mwakeupMainThread = getStaticMethodID(env, gio, "wakeupMainThread", "()V")
 
+	if fpCls := findClass(env, "org/gioui/GioFilePicker"); fpCls != 0 {
+		if err := exception(env); err == nil {
+			android.filePickerCls = C.jclass(C.jni_NewGlobalRef(env, C.jobject(fpCls)))
+			android.mpickFiles = getStaticMethodID(env, fpCls, "pick", "(JIZLjava/lang/String;)V")
+		}
+		deleteLocalRef(env, C.jobject(fpCls))
+	} else {
+		_ = exception(env)
+	}
+
 	intern := func(s string) C.jstring {
 		ref := C.jni_NewGlobalRef(env, C.jobject(javaString(env, s)))
 		return C.jstring(ref)
@@ -480,6 +495,51 @@ func AppContext() uintptr {
 	android.mu.Lock()
 	defer android.mu.Unlock()
 	return uintptr(android.appCtx)
+}
+
+// ChooseAndroidFiles launches Android's native Photo Picker or document picker
+// asynchronously and invokes done once on a background goroutine with cached
+// local file paths.
+func ChooseAndroidFiles(req AndroidFilePickerRequest, done func(paths []string, err error)) {
+	if done == nil {
+		return
+	}
+	if javaVM() == nil || android.filePickerCls == 0 || android.mpickFiles == nil {
+		go done(nil, errors.New("app: android file picker unavailable"))
+		return
+	}
+	id := androidFilePicker.start(done)
+	mimes := joinAndroidPickerMIMETypes(req.MIMETypes)
+	runOnMain(func(env *C.JNIEnv) {
+		jmimes := javaString(env, mimes)
+		defer deleteLocalRef(env, C.jobject(jmimes))
+		if err := exception(env); err != nil {
+			androidFilePicker.fail(id, err)
+			return
+		}
+		err := callStaticVoidMethod(
+			env,
+			android.filePickerCls,
+			android.mpickFiles,
+			jvalue(id),
+			jvalue(int32(req.Mode)),
+			jvalue(javaBool(req.Multiple)),
+			jvalue(jmimes),
+		)
+		if err != nil {
+			androidFilePicker.fail(id, err)
+		}
+	})
+}
+
+//export Java_org_gioui_GioFilePicker_nativeOnFilePicked
+func Java_org_gioui_GioFilePicker_nativeOnFilePicked(env *C.JNIEnv, _ C.jclass, callbackID C.jlong, jPath C.jstring) {
+	androidFilePicker.appendPath(int64(callbackID), goString(env, jPath))
+}
+
+//export Java_org_gioui_GioFilePicker_nativeOnPickDone
+func Java_org_gioui_GioFilePicker_nativeOnPickDone(env *C.JNIEnv, _ C.jclass, callbackID C.jlong, jErr C.jstring) {
+	androidFilePicker.finish(int64(callbackID), goString(env, jErr))
 }
 
 //export Java_org_gioui_GioView_onCreateView

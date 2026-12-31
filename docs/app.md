@@ -287,7 +287,7 @@ window.ChooseFiles(window.FileDialogOptions{
 })
 ```
 
-`FileDialogOptions` supports `Title`, `Directory` (folder selection), `Multiple`, `DefaultDirectory`, and `Filters` (extensions with or without a leading dot). Backends: macOS AppKit `NSOpenPanel` (purego), Linux XDG Desktop Portal with `zenity`/`kdialog` fallback, and Windows COM `IFileOpenDialog`. Unsupported platforms return `window.ErrFileDialogUnsupported` in `FileDialogResult.Err`.
+`FileDialogOptions` supports `Title`, `Directory` (folder selection), `Multiple`, `DefaultDirectory`, and `Filters` (extensions with or without a leading dot). Backends: macOS AppKit `NSOpenPanel` (purego), Linux XDG Desktop Portal with `zenity`/`kdialog` fallback, Windows COM `IFileOpenDialog`, iOS `PHPickerViewController` (purego; images, videos, and mixed media filters), and Android `ACTION_PICK_IMAGES` / `ACTION_OPEN_DOCUMENT` (via `gio/app`'s `GioFilePicker`, returning cached local paths). Unsupported platforms or options (such as `Directory` on iOS/Android) return `window.ErrFileDialogUnsupported` in `FileDialogResult.Err`.
 
 ## Haptic feedback
 

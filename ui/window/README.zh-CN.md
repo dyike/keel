@@ -7,7 +7,7 @@
 | 文件 | 内容 |
 | --- | --- |
 | `window.go` | `Open`、`Main`、`Options`（含 `Overlay`、`EdgeToEdge`）、`Window`（`Raise`、`Activate`、`WaylandDisplay`、`SafeInsets` …） |
-| `file_dialog*.go` | `ChooseFiles`：原生文件与目录选择器（macOS 通过 purego 调 AppKit `NSOpenPanel`，Linux 首选 XDG Desktop Portal 并回退 `zenity`/`kdialog`，Windows 调 COM `IFileOpenDialog`，全平台零 cgo） |
+| `file_dialog*.go` | `ChooseFiles`：原生文件与目录选择器（macOS 通过 purego 调 AppKit `NSOpenPanel`，Linux 首选 XDG Desktop Portal 并回退 `zenity`/`kdialog`，Windows 调 COM `IFileOpenDialog`，iOS 通过 purego 调 `PHPickerViewController` 支持图片与视频，Android 通过 `gio/app` 的 `GioFilePicker`；`ui/window` 零 cgo） |
 | `haptic*.go` | `TriggerHaptic`、`HapticSupported`：通过 purego 调用 macOS `NSHapticFeedbackManager` 与 iOS UIKit 反馈生成器的触觉反馈 |
 | `appearance*.go` | `SystemAppearance`、`SetNativeAppearance`、`NativeAppearanceSupported`（macOS AppKit、iOS UIKit 含状态栏样式、Windows 注册表、Linux 桌面门户） |
 | `memory.go` | 按需启用的进程级空闲 Go 堆回收 |

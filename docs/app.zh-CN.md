@@ -288,7 +288,7 @@ window.ChooseFiles(window.FileDialogOptions{
 })
 ```
 
-`FileDialogOptions` 支持 `Title`、`Directory`（选目录）、`Multiple`（多选）、`DefaultDirectory` 和 `Filters`（扩展名可带或不带前导点号）。后端：macOS 使用 purego 调 AppKit `NSOpenPanel`，Linux 首选 XDG Desktop Portal 并回退 `zenity`/`kdialog`，Windows 调用 COM `IFileOpenDialog`。不支持的平台会在 `FileDialogResult.Err` 返回 `window.ErrFileDialogUnsupported`。
+`FileDialogOptions` 支持 `Title`、`Directory`（选目录）、`Multiple`（多选）、`DefaultDirectory` 和 `Filters`（扩展名可带或不带前导点号）。后端：macOS 使用 purego 调 AppKit `NSOpenPanel`，Linux 首选 XDG Desktop Portal 并回退 `zenity`/`kdialog`，Windows 调用 COM `IFileOpenDialog`，iOS 使用 purego 调 `PHPickerViewController`（支持图片、视频及图片视频混选过滤），Android 通过 `gio/app` 的 `GioFilePicker` 调起 `ACTION_PICK_IMAGES` / `ACTION_OPEN_DOCUMENT` 并流式落盘返回本地缓存路径。不支持的平台或选项（如 iOS/Android 的 `Directory`）会在 `FileDialogResult.Err` 返回 `window.ErrFileDialogUnsupported`。
 
 ## 触觉反馈
 

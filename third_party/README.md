@@ -44,6 +44,15 @@ the prefixes above (see [docs/single-module.md](../docs/single-module.md)).
 
 ## Patches
 
+- `gio/app` (Android): add a native file and media picker bridge
+  (`GioFilePicker.java`, `GioActivity.onActivityResult` forwarding,
+  `ChooseAndroidFiles` in `os_android.go`, and the platform-independent session
+  registry in `android_file_picker.go`) supporting Android 13+ Photo Picker
+  (`ACTION_PICK_IMAGES` for images, videos, and mixed media) with
+  `ACTION_GET_CONTENT` / `ACTION_OPEN_DOCUMENT` fallback, streaming picked
+  `content://` URIs directly to cache files on a worker thread without holding
+  whole videos in JVM heap. Covered by `gio/app/android_file_picker_test.go`.
+
 - `gio/app`, `gio/internal/egl`, `gio/gpu`, `internal/gogio` (Android): fix
   Android UI-thread deadlock on same-process Activity recreation by signaling
   `mainWindow.windows` only on initial window creation (`!ok`) and re-applying

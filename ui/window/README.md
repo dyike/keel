@@ -7,7 +7,7 @@ Window: open, close, bring to front (including activation token), window shortcu
 | File | Responsibility |
 | --- | --- |
 | `window.go` | `Open`, `Main`, `Options` (including `Overlay`, `EdgeToEdge`), `Window` (`Raise`, `Activate`, `WaylandDisplay`, `SafeInsets`…) |
-| `file_dialog*.go` | `ChooseFiles`: native file and directory picker (macOS AppKit `NSOpenPanel` via purego, Linux XDG Desktop Portal with `zenity`/`kdialog` fallback, Windows COM `IFileOpenDialog`; zero cgo) |
+| `file_dialog*.go` | `ChooseFiles`: native file and directory picker (macOS AppKit `NSOpenPanel` via purego, Linux XDG Desktop Portal with `zenity`/`kdialog` fallback, Windows COM `IFileOpenDialog`, iOS `PHPickerViewController` via purego for images/videos, Android `GioFilePicker` via `gio/app`; zero cgo in `ui/window`) |
 | `haptic*.go` | `TriggerHaptic`, `HapticSupported`: tactile feedback via `NSHapticFeedbackManager` (macOS) and UIKit feedback generators (iOS) through purego |
 | `appearance*.go` | `SystemAppearance`, `SetNativeAppearance`, `NativeAppearanceSupported` (macOS AppKit, iOS UIKit with status bar style, Windows registry, Linux desktop portal) |
 | `memory.go` | Opt-in process-wide idle Go heap reclamation |

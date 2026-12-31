@@ -61,19 +61,127 @@ func normalizeFileExtensions(exts []string) []string {
 	return out
 }
 
-func isImageOnlyFileDialog(opts FileDialogOptions) bool {
-	if opts.Directory || len(opts.Filters) == 0 {
+type fileDialogMediaMode uint8
+
+const (
+	fileDialogMediaNone fileDialogMediaMode = iota
+	fileDialogMediaImages
+	fileDialogMediaVideos
+	fileDialogMediaImagesAndVideos
+)
+
+func isImageFileExt(ext string) bool {
+	switch strings.ToLower(ext) {
+	case "png", "jpg", "jpeg", "webp", "gif", "heic", "heif", "bmp", "tif", "tiff":
+		return true
+	default:
 		return false
 	}
-	imageExts := []string{"png", "jpg", "jpeg", "webp", "gif", "heic", "heif", "bmp", "tif", "tiff"}
-	hasAny := false
+}
+
+func isVideoFileExt(ext string) bool {
+	switch strings.ToLower(ext) {
+	case "mp4", "mov", "m4v", "webm", "mkv", "3gp", "avi", "ogv":
+		return true
+	default:
+		return false
+	}
+}
+
+func fileDialogMediaKind(opts FileDialogOptions) fileDialogMediaMode {
+	if opts.Directory || len(opts.Filters) == 0 {
+		return fileDialogMediaNone
+	}
+	hasImage := false
+	hasVideo := false
 	for _, f := range opts.Filters {
 		for _, ext := range normalizeFileExtensions(f.Extensions) {
-			hasAny = true
-			if !slices.Contains(imageExts, strings.ToLower(ext)) {
-				return false
+			switch {
+			case isImageFileExt(ext):
+				hasImage = true
+			case isVideoFileExt(ext):
+				hasVideo = true
+			default:
+				return fileDialogMediaNone
 			}
 		}
 	}
-	return hasAny
+	switch {
+	case hasImage && hasVideo:
+		return fileDialogMediaImagesAndVideos
+	case hasImage:
+		return fileDialogMediaImages
+	case hasVideo:
+		return fileDialogMediaVideos
+	default:
+		return fileDialogMediaNone
+	}
+}
+
+func isImageOnlyFileDialog(opts FileDialogOptions) bool {
+	return fileDialogMediaKind(opts) == fileDialogMediaImages
+}
+
+func fileDialogMIMETypes(opts FileDialogOptions) []string {
+	if opts.Directory || len(opts.Filters) == 0 {
+		return nil
+	}
+	var out []string
+	add := func(mime string) {
+		if mime != "" && !slices.Contains(out, mime) {
+			out = append(out, mime)
+		}
+	}
+	for _, f := range opts.Filters {
+		for _, ext := range normalizeFileExtensions(f.Extensions) {
+			switch strings.ToLower(ext) {
+			case "png":
+				add("image/png")
+			case "jpg", "jpeg":
+				add("image/jpeg")
+			case "webp":
+				add("image/webp")
+			case "gif":
+				add("image/gif")
+			case "heic":
+				add("image/heic")
+			case "heif":
+				add("image/heif")
+			case "bmp":
+				add("image/bmp")
+			case "tif", "tiff":
+				add("image/tiff")
+			case "mp4":
+				add("video/mp4")
+			case "mov":
+				add("video/quicktime")
+			case "m4v":
+				add("video/x-m4v")
+			case "webm":
+				add("video/webm")
+			case "mkv":
+				add("video/x-matroska")
+			case "3gp":
+				add("video/3gpp")
+			case "avi":
+				add("video/x-msvideo")
+			case "ogv":
+				add("video/ogg")
+			case "pdf":
+				add("application/pdf")
+			case "txt", "log", "md", "markdown":
+				add("text/plain")
+			case "json":
+				add("application/json")
+			case "csv":
+				add("text/csv")
+			case "zip":
+				add("application/zip")
+			default:
+				// An unrecognized extension means we cannot narrow SAF reliably.
+				return nil
+			}
+		}
+	}
+	return out
 }

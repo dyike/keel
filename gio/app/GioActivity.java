@@ -17,6 +17,7 @@ public final class GioActivity extends Activity {
 
 	@Override public void onCreate(Bundle state) {
             super.onCreate(state);
+            GioFilePicker.setActivity(this);
 
             layer = new FrameLayout(this);
             view = new GioView(this);
@@ -34,6 +35,7 @@ public final class GioActivity extends Activity {
 	}
 
 	@Override public void onDestroy() {
+		GioFilePicker.clearActivity(this);
 		view.destroy();
 		super.onDestroy();
 	}
@@ -55,6 +57,7 @@ public final class GioActivity extends Activity {
 
 	@Override public void onResume() {
         super.onResume();
+        GioFilePicker.setActivity(this);
         view.resume();
 	}
 
@@ -76,5 +79,12 @@ public final class GioActivity extends Activity {
 	@Override protected void onNewIntent(Intent intent) {
 		super.onNewIntent(intent);
 		view.onIntentEvent(intent);
+	}
+
+	@Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+		if (GioFilePicker.onActivityResult(requestCode, resultCode, data)) {
+			return;
+		}
+		super.onActivityResult(requestCode, resultCode, data);
 	}
 }

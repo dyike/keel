@@ -28,6 +28,14 @@ Keel 自带它绘制界面所用的库的副本，这样可以直接修复和优
 
 ## 补丁
 
+- `gio/app`（Android）：新增原生文件与媒体选择器桥接（`GioFilePicker.java`、
+  `GioActivity.onActivityResult` 转发、`os_android.go` 的 `ChooseAndroidFiles`
+  以及 `android_file_picker.go` 的跨平台会话注册表），支持 Android 13+
+  系统照片选择器（`ACTION_PICK_IMAGES`，支持仅图片、仅视频与图片视频混选）
+  并回退 `ACTION_GET_CONTENT` / `ACTION_OPEN_DOCUMENT`，在后台线程流式将
+  `content://` URI 写入缓存临时文件返回本地路径，避免大视频占满 JVM 堆。
+  测试见 `gio/app/android_file_picker_test.go`。
+
 - `gio/app`、`gio/internal/egl`、`gio/gpu`、`internal/gogio`（Android）：修复同进程重建
   `GioActivity` 时主线程卡死（仅在首次创建窗口 `!ok` 时写入 `mainWindow.windows`，重建时
   重置并重新应用状态栏/导航栏与显示模式）；在 `onSurfaceDestroyed`/`detach` 释放
